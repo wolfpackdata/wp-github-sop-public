@@ -129,12 +129,6 @@
 # Why not a model hook: a hook runs on the developer's machine, binds one model at a time, and
 # is trusted by the very process it is meant to constrain — it can advise an agent and cannot
 # gate a merge button. Put the enforcement where the effect lands. See docs/sop/10-ai-review.md.
-#
-# FAN-OUT PROVENANCE — a sweep that copies this file inherits the review of the pull request named
-# by `--source-pr`, and `scripts/retrofit-repo.sh` accepts that pull request only when its OWN
-# reviewed diff touched this path, so when a change splits the four workflow templates across two
-# pull requests the next fan-out needs one pull request — a header-only edit is enough — whose diff
-# touched every template it will copy (docs/sop/10-ai-review.md, "The evidence the PR must carry").
 
 name: AI review gate
 

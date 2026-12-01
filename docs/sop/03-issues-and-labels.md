@@ -5,9 +5,7 @@
 - **Every change gets a GitHub issue.**
 - Merging an issue's PR must **not** close the issue.
 - **Never use closing keywords** (`Closes` / `Fixes` / `Resolves #N`) in PR bodies or
-  commit messages. Reference issues plainly: `#N` or `Refs #N`. A plain reference is a
-  citation; which issue a merged PR *fixes* is a separate statement — see
-  [what a merged PR delivers](#what-a-merged-pr-delivers).
+  commit messages. Reference issues plainly: `#N` or `Refs #N`.
 
   > This overrides any generic GitFlow guidance that says to use closing keywords.
 
@@ -100,7 +98,7 @@ Omit an optional section rather than renaming it, and never reorder the required
 
 Immediately after a PR merges into `develop`, the **Maintainer who merged it** — or the
 **AI Implementer** acting for them — adds **`fixed-on-develop`** to every issue that PR
-**delivers** ([defined below](#what-a-merged-pr-delivers)):
+addresses:
 
 ```sh
 gh issue edit <N> -R <owner/repo> --add-label fixed-on-develop
@@ -118,87 +116,12 @@ gh issue edit <N> -R <owner/repo> --add-label fixed-on-develop
 > and every issue they addressed was missed, while the agent-merged PRs of the same round
 > were labeled. Whoever presses the merge button owns the label.
 
-### What a merged PR delivers
-
-Everywhere this SOP says an issue a PR **addressed**, it means an issue the PR **delivered** —
-this section is the one definition, and every other page points here. A merged `develop` PR
-delivers an issue — the labeller applies `fixed-on-develop` to it, and the audit's
-**Invariant** column expects it labeled — when **either**:
-
-1. **Branch number — the default.** The PR's head branch carries the issue number under the
-   SOP's own naming rule, `prefix/N-kebab-slug`
-   ([branch model](01-branch-model.md#supporting-branches)): the head ref matches
-   `^[A-Za-z]+/([0-9]+)(-|$)`. `fix/197-label-only-delivered-issues` delivers #197;
-   `chore/retrofit-sweep` and `release/v1.6.0` deliver nothing (and a date-led branch such as
-   `hotfix/2026-10-22-x` would read as #2026 — the issue number comes first, as the rule says).
-   One issue → one branch → one PR
-   already makes the branch the delivery signal, so this asks for no new habit and reads the
-   whole back catalogue correctly.
-2. **A `Delivers:` line — the override.** A line of the PR body that **starts** with the
-   keyword — only whitespace and list, quote or emphasis marks (`-`, `*`, `>`, `_`) before it,
-   `**Delivers:**` included — matched case-insensitively, colon optional:
-   `^[[:space:]>*_-]*delivers[*_]*:?[*_]*[[:space:]]*#[0-9]+([[:space:]]*,[[:space:]]*#[0-9]+)*`.
-   So `Delivers: #N`, or a comma list `Delivers: #36, #25` (the list stops at the first token
-   that is not `, #N` — write `#5, #6, #7`, not `#5, #6 and #7`). Fenced code blocks and HTML
-   comments are removed before matching, so an example in a fence or the template's own comment
-   never counts. When at least one such line names an issue, **the union of the numbers on
-   every `Delivers:` line is the complete delivered set** and the branch number is **not**
-   added: a PR on `fix/197-x` whose body has the line `Delivers: #198` delivers only #198.
-   **A `Delivers:` line therefore lists every issue the PR delivers, the branch's own
-   included** — `Delivers: #197, #198`, never `Delivers: #198` alone to mean "#198 as well".
-   A `Delivers:` line that names no `#N` — the PR template's blank `Delivers: #` — is ignored,
-   and the branch rule applies.
-
-**`Refs #N` and a bare `#N` label nothing.** `Refs` is the plain cross-reference the
-closing-keyword ban always meant it to be: a PR can **cite**, **defer to** or **file** an issue
-without putting it in the verification queue. Closing keywords stay banned and are still never
-parsed. A cross-repo reference (`owner/repo#N`) never matches, and a number that resolves to a
-pull request rather than an issue is skipped. Prose that says "delivers #N" mid-sentence does not
-count either, because the marker must start its line — but a line of prose that *begins* with
-"Delivers #N" does, so keep the word at the start of a line for the marker alone.
-
-So, in a PR body:
-
-- **To mark the issue this PR fixes:** nothing, when the branch is `prefix/N-slug` and the PR
-  delivers exactly #N. Otherwise write one `Delivers:` line listing **every** delivered issue —
-  for an unnumbered branch, a PR that delivers its branch's issue *and* others (`Delivers: #N,
-  #M`, the branch's #N included), or one that delivers a different issue than its branch names.
-- **To mention an issue without labeling it:** `Refs #N`, or a bare `#N`.
-
-If a line starts with `Delivers` and carries a number the parser cannot read (a link-wrapped
-`[#12](…)`, `issue 12`), the workflow falls back to the branch number and posts a warning on the
-run; label the missed issue by hand.
-
-**The labeller and the audit share one parser.** The extraction in
-[`.github/workflows/fixed-on-develop.yml`](../../.github/workflows/fixed-on-develop.yml) is
-reproduced verbatim in [`scripts/sop-audit.sh`](../../scripts/sop-audit.sh)'s Invariant check
-(#51), and the audit's `--self-test` compares the two blocks, so they agree by construction on
-what a PR delivered.
-
-**Effective from 2026-10-22 — for the labeller, from the tag move.** The ruling (#197, deciding
-the design question in #142) dates from 2026-10-22, but the labeller in a repo that calls the
-reusable workflow changes only when `@workflows-v1` moves to the release carrying it (and a
-public repo's standalone copy only when the retrofit sweep re-installs it); until then that
-repo's merges are still labeled from `Refs #N`. The **audit** has no date gate: it re-reads
-its whole window of recent merged PRs with the new parser. A pre-ruling PR on a numbered branch
-whose body carried no `Refs #N` now shows as a `gap:` the old labeller never had a chance to
-label — that gap is **real** (the issue was delivered and never entered the queue), so label or
-close it rather than explain it away. In the other direction, the references the old labeller
-caught that were never fixes are recorded in
-[`scripts/sop-invariant-accepted.txt`](../../scripts/sop-invariant-accepted.txt) — **the record
-of the past**. Entries the narrower parser no longer matches surface as stale in the drift run
-and are pruned when seen; the list is meant to shrink.
-
-> **Why.** In `c491-evals`, PR #74 cited four issues it had not built with `Refs`, and the
-> labeller put all four in the verification queue as if fixed (#197).
-
 ### Automated where it is installed
 
 [`.github/workflows/fixed-on-develop.yml`](../../.github/workflows/fixed-on-develop.yml) does
-this automatically: on a merged PR into `develop` it computes the issues the PR
-[delivers](#what-a-merged-pr-delivers) from its head branch and its `Delivers:` lines, creates
-the label if the repo lacks it (same color and description as above), and applies it to each
-delivered issue. It is idempotent, and it **never closes anything**.
+this automatically: on a merged PR into `develop` it parses the **`Refs #N`** lines out of the PR
+body, creates the label if the repo lacks it (same color and description as above), and applies
+it to each referenced issue. It is idempotent, and it **never closes anything**.
 
 Since #105 that file holds the **one copy of the logic**, as a reusable `on: workflow_call`
 workflow, and a repo reaches it through a carrier installed at
@@ -215,8 +138,8 @@ what covers the rest:
 
 | The workflow misses | Because |
 |---|---|
-| A PR on an unnumbered branch with no `Delivers:` line | It delivers nothing by definition. `scripts/sop-audit.sh`'s **Invariant** column reports these as `nodeliv:<count>` — informational; a sweep or release PR is meant to read this way. If it did fix an issue, label it by hand. |
-| An issue named only by `Refs #N` or a bare `#N` | Deliberate — a reference is a citation, not a delivery. Write a `Delivers:` line listing every issue the PR fixes — the branch's own included, since the line replaces the branch number. |
+| A PR whose body carries no `Refs #N` line | Nothing to parse. `scripts/sop-audit.sh`'s **Invariant** column reports these as `norefs:<count>`. |
+| A bare `#N` with no `Refs` in front of it | Deliberate — PR bodies name other PRs in prose, including inside "Related issues". Write `Refs #N` for anything that should be labeled. |
 | A repo where the workflow is not installed, or one whose integration branch is `main` | The workflow fires only on merges into `develop`. |
 | A pull request from a fork | GitHub gives the `pull_request` event a read-only token on fork PRs. |
 
@@ -237,19 +160,8 @@ what covers the rest:
   **remove the label** until a new fix merges.
 - **It is measured, not assumed.**
   [`scripts/sop-audit.sh`](../../scripts/sop-audit.sh)'s **Invariant** column walks the last
-  30 merged PRs per repo and reports `gap: #N` for any
-  [delivered](#what-a-merged-pr-delivers) issue still open and still unlabeled. A rule nothing
-  measures is a rule nothing keeps.
-- **Until 2026-10-22 the column measured "mentioned by", not "fixed by"** — it read every
-  `Refs #N`, so a merged PR that **cited**, **deferred** or **filed** an issue read as a gap.
-  Those long-lived references are accepted by name in
-  [`scripts/sop-invariant-accepted.txt`](../../scripts/sop-invariant-accepted.txt), with the
-  reason, and listed under their own heading in the fleet's drift issue rather than counted as
-  drift (#137). It now reads the delivered set, so that list is the record of the past: its entries surface
-  as stale — the narrower parser no longer reads a `Refs`-only reference — and are pruned when
-  seen. **Anything not on that list is still
-  drift.** See
-  [the weekly fleet audit](09-roles-and-permissions.md#the-weekly-fleet-audit--what-counts-as-drift).
+  30 merged PRs per repo and reports `gap: #N` for any referenced issue still open and still
+  unlabeled. A rule nothing measures is a rule nothing keeps.
 
 ### Closing at release time
 

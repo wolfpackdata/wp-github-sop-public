@@ -70,11 +70,8 @@ audited carve-outs, so the process doesn't accrete silent workarounds:
   parallel. It **must back-merge to `develop`** so `develop` never regresses, and is written up after the fact.
 
 Both are auditable — **the PR is the record**; no profile permits a direct commit, because `sop-main`/`sop-develop` are
-active on every repo and both require one. The single exempt moment is a **brand-new repo's bootstrap scaffold push — the
-push that *creates* `main` and `develop`**: the org rulesets exempt a branch creation from the gate check
-(`do_not_enforce_on_create: true`, #156) and the `pull_request` rule never applied to one, so the scaffold rides that push
-and every push after it is gated (`new-repo-bootstrap` skill; runbook §9 then §10). Never disable an org ruleset to get a
-first push through. If a change needs prioritization or acceptance tracking, file the issue regardless.
+active on every repo and both require one. The single pre-protection moment is a **brand-new repo's bootstrap scaffold
+push** — legal only before the rulesets are installed (`new-repo-bootstrap` skill; runbook §9 then §10), never after. If a change needs prioritization or acceptance tracking, file the issue regardless.
 
 ## Commits — Conventional Commits with an area scope
 
@@ -98,11 +95,8 @@ gh pr create -R "$REPO" --base develop --title "fix(scope): …" --body-file <pr
 (`docs/sop/02-commits-and-prs.md`):
 
 1. **Summary** — what changed and why, in a sentence or two.
-2. **Related issues** — omit `Delivers:` when the `prefix/N-slug` branch names exactly the issue delivered;
-   otherwise one `Delivers:` line, at the start of a line, listing **every** delivered issue, the branch's own
-   included (`Delivers: #N, #M` — it replaces the branch number, it does not add to it); `Refs #N` for anything it
-   only cites — a `Refs` labels nothing. **Never** `Closes` / `Fixes` / `Resolves #N`; this overrides any generic GitFlow guidance that
-   says otherwise.
+2. **Related issues** — plain refs, `#N` / `Refs #N`. **Never** `Closes` / `Fixes` / `Resolves #N`; this overrides
+   any generic GitFlow guidance that says otherwise.
 3. **Risk tier** — `low`, or `risk-tiered → AI review required`.
 4. **Acceptance criteria met** — the issue's criteria **copied in** and ticked with the evidence, or why one isn't.
 5. **Local verification results** — the commands actually run and their results, **credentials redacted**.
@@ -176,7 +170,7 @@ gh pr comment <N> -R "$REPO" --body-file .code-review-runs/<run-id>/response-sum
 - **Into `develop`:** the **Maintainer** (or the AI Implementer under that human's identity) **self-merges, no
   pre-merge external review** — **except a risk-tiered PR**, which takes the AI Reviewer's review first, or inherits
   one under the fan-out carve-out above. The **Reporter (Admin as fallback) reviews merged PRs post-merge** and
-  reopens the issue if a change doesn't hold up; `fixed-on-develop` marks each issue the PR **delivered** as awaiting that review.
+  reopens the issue if a change doesn't hold up; `fixed-on-develop` marks each merged PR as awaiting that review.
 - **Into `main` (releases):** **AI review first, then the Admin's approval**, before the merge. Never self-merged.
 
 Self-merge does **not** mean committing straight to `develop` — work still lands via a squash-merge PR. **CI where there's
@@ -193,11 +187,7 @@ gh pr merge -R "$REPO" <PR> --squash --delete-branch
 gh issue edit N -R "$REPO" --add-label fixed-on-develop
 ```
 
-**Delete the branch. Add `fixed-on-develop` to every issue the PR delivered** — that upholds the invariant below.
-**Delivered** ([topic 03](../../../docs/sop/03-issues-and-labels.md#what-a-merged-pr-delivers)) = the issue number in the head branch
-(`prefix/N-slug`), or, when the body has any `Delivers: #N` line, exactly the issues those lines name. `Refs #N` and a
-bare `#N` are citations and label nothing. `fixed-on-develop.yml` applies this where installed; where it is not, the
-merging Maintainer labels the delivered issues by hand.
+**Delete the branch. Add `fixed-on-develop` to every issue the PR addressed** — that upholds the invariant below.
 **Do not close the issue:** the Reporter closes it after verifying, Admin as fallback.
 
 ## Issues & labels
@@ -265,14 +255,6 @@ duplicate**, the changelog. Full procedure: `docs/sop/runbooks/fix-round.md`.
   *then* the Admin's approval, in that order.** The AI review **is** the external review this SOP has always demanded —
   required on **every** release PR, no risk tiering on `main` — and it is *input to* the Admin's approval, never a
   substitute. Prefer **resolving** a P0/P1 over overriding: an override on a release is the loudest one there is.
-- **Before the sign-off, exercise what the round changed** (#156): walk every runbook and script the release range
-  touched end to end on the live configuration — a round touching rulesets, org configuration, the bootstrap runbook or
-  the workflow templates includes a **throwaway-repo bootstrap** with the org rulesets `active`, probe deleted after.
-  Per-PR reviews are diff-scoped; a defect between correct diffs has no diff to review, and only walking the runbook
-  finds it. Record it on the round report's *Runbooks exercised* line.
-- **Never merge a release ahead of its review's verdict** (#148). The release review is the only one that sees the
-  whole `main...develop` range; the per-PR reviews are not a substitute. Merging first takes a written Admin override
-  in the PR, never silence.
 - **The Admin approves as Code Owner:** `gh pr review <PR> -R "$REPO" --approve`. While the Admin is the only code
   owner and opened the PR, GitHub forbids self-approval, so the Admin merges via the ruleset **bypass** — the PR
   timeline records it. Say so; do not call it a second pair of eyes.
@@ -308,8 +290,7 @@ remain on closed issues. Full procedure: `docs/sop/runbooks/release.md`.
 **Rulesets supersede legacy branch protection** (`repos/…/branches/<b>/protection`) — do not use that endpoint. Two
 rulesets, names fixed so scripts find and update them idempotently: **`sop-main`** (1 approving review, **code-owner
 review required**, `allowed_merge_methods` `merge`) and **`sop-develop`** (0 approvals, `squash`) — both plus
-`deletion` and `non_fast_forward`, so neither permanent branch can be deleted or force-pushed. Both require the AI-review
-gate check with `do_not_enforce_on_create: true`, so a new repo's first push can still create the branches (#156).
+`deletion` and `non_fast_forward`, so neither permanent branch can be deleted or force-pushed.
 `allowed_merge_methods` is what makes the merge-method discipline **enforced** rather than procedural. The JSON of
 record lives in `docs/sop/09-roles-and-permissions.md`; apply it with the SOP repo's
 `scripts/bootstrap-org-rulesets.sh` (`--repo <owner/repo>` for the per-repo form).
@@ -320,7 +301,7 @@ automated approval satisfy the `main` gate, precisely what the gate exists to pr
 **Know which of the three protection states you are in before assuming enforcement** — `gh api
 repos/<owner>/<repo>/rulesets --jq 'map(.name)'` returning `["sop-main","sop-develop"]` means state (b). **(a) Procedural**
 — nothing enforced; the skills plus `gh pr merge` discipline are the whole protection. **(b) Per-repo interim** — *the
-current state*: those two rulesets applied per repo. **(c) Org rulesets** — the current state: two org-level rulesets over `~ALL` repos (`docs/sop/runbooks/org-migration.md`), plus a narrower third, `sop-web` (deletion and force-push protection only, on `*-web` repos' `main`; topic 09) that the audit does not certify; once the pair is live, delete the per-repo ones.
+current state*: those two rulesets applied per repo. **(c) Org rulesets** — the target: two org-level rulesets over `~ALL` repos (`docs/sop/runbooks/org-migration.md`); once live, delete the per-repo ones.
 
 ## Code-review retention — pointer
 
@@ -351,13 +332,13 @@ link first:** dead → warn the Requester, search the teamspace for the *Wolfpac
 | Merge into `main` | **Merge commit** (`--merge`), keep branch |
 | Who reviews? | `develop`: Maintainer self-merges, **Reporter** reviews post-merge · **risk-tiered `develop` PR: the AI Reviewer `main-wolfpack`, before merge (required; release PR too — else optional), verdict submitted, label removed by it on `APPROVE`** · `main`: AI review **then** the **Admin's** approval. An open P0/P1 blocks the merge |
 | Closing an issue | **Never** via keywords. `#N` / `Refs #N`; the **Reporter** closes after verifying, Admin as fallback |
-| After merge to `develop` | `fixed-on-develop` on every issue the PR **delivered** — branch number, or its `Delivers:` lines; `Refs` labels nothing |
+| After merge to `develop` | `fixed-on-develop` on every issue the PR addressed |
 | Version bump | Round triggers it, impact sizes it, **the Admin confirms it** |
 
 ## Never
 
 - Guess the repo from a folder name, or invent an `origin`.
-- Commit directly to `main` or `develop` — no profile permits it (the one carve-out is a new repo's bootstrap scaffold push — the push that *creates* `main` and `develop`, `new-repo-bootstrap`); a real exemption is a **ruleset** change, named in that repo's `CLAUDE.md`.
+- Commit directly to `main` or `develop` — no profile permits it (the one carve-out is a new repo's pre-ruleset bootstrap scaffold push, `new-repo-bootstrap`); a real exemption is a **ruleset** change, named in that repo's `CLAUDE.md`.
 - Use `Closes` / `Fixes` / `Resolves #N` anywhere.
 - Close an issue its Reporter (or the Admin) hasn't verified, or auto-close after a release.
 - Squash a `develop` → `main` release merge.

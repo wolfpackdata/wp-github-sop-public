@@ -175,7 +175,7 @@ gh api repos/<owner>/<repo>/rulesets --jq 'map({name,source_type})'  # [] => pro
 |---|---|---|
 | **(a) Procedural** | Repos on a **Free** personal account. | Nothing enforced. The skills, the `gh pr merge` discipline, and later the git hooks are the whole protection; `CODEOWNERS` is committed but **unenforced**. |
 | **(b) Per-repo interim** | Repos on a **Pro** personal account, or org-owned repos on **Team** before an org ruleset exists. | The same two rulesets, applied **per repo** by `scripts/bootstrap-org-rulesets.sh --repo <owner/repo>`. Same rules, N places to apply them. |
-| **(c) Org rulesets** — *the current state* | Repos owned by the `wolfpackdata` organization on **Team** — the case since 2026-09-02. | Two org-level rulesets covering `~ALL` repos at once — **`sop-main` id `22233372`, `sop-develop` id `22233374`**, created 2026-09-03. See the [org-migration runbook](runbooks/org-migration.md). A third org ruleset, **`sop-web` id `22598543`**, sits beside them on a narrower scope (`*-web` repos, `main`, no PR gate) and is described [below](#the-org-layers-third-ruleset--sop-web-and-what-it-adds) — it is not part of the pair the audit certifies. |
+| **(c) Org rulesets** — *target* | Repos owned by the `wolfpackdata` organization on **Team** — the case since 2026-09-02. | Two org-level rulesets covering `~ALL` repos at once — **`sop-main` id `22233372`, `sop-develop` id `22233374`**, created 2026-09-03. See the [org-migration runbook](runbooks/org-migration.md). |
 
 ### Between (b) and (c): both layers at once
 
@@ -292,7 +292,7 @@ idempotently. **This topic is the single source for the JSON**; the
     } },
     { "type": "required_status_checks", "parameters": {
         "strict_required_status_checks_policy": false,
-        "do_not_enforce_on_create": true,
+        "do_not_enforce_on_create": false,
         "required_status_checks": [
           { "context": "needs-ai-review must be clear" }
         ]
@@ -327,7 +327,7 @@ idempotently. **This topic is the single source for the JSON**; the
     } },
     { "type": "required_status_checks", "parameters": {
         "strict_required_status_checks_policy": false,
-        "do_not_enforce_on_create": true,
+        "do_not_enforce_on_create": false,
         "required_status_checks": [
           { "context": "needs-ai-review must be clear" }
         ]
@@ -433,58 +433,6 @@ JSON above (#106).
 > `require_extra_approval_for_unattributed_changes` is a real gate: it demands a second approval
 > when a pull request carries commits whose author does not resolve to a GitHub account. That is
 > exactly the kind of protection that must not move under a fleet without a line of text changing.
-> (`do_not_enforce_on_create` has since been *deliberately* flipped to `true` — #156, next
-> section — which is the point: a stated field changes by a recorded decision, not by drift.)
-
-### Why `do_not_enforce_on_create` is `true` — the first push of a new repo
-
-`required_status_checks` is evaluated on the **creation** of a matching ref, not only on updates
-to it, unless `do_not_enforce_on_create` says otherwise. On an existing repo that distinction is
-invisible — `main` and `develop` already exist and can never be re-created, because the
-`deletion` rule forbids deleting them. On a **brand-new repo it is the whole story**: under
-state (c) the org rulesets match `refs/heads/main` and `refs/heads/develop` before the repo has
-a single commit, and the very first push is rejected with
-
-```
-remote: - Required status check "needs-ai-review must be clear" is expected.
- ! [remote rejected] main -> main (push declined due to repository rule violations)
-```
-
-— a **deadlock**, not a permissions problem (#156, measured on
-`wolfpackdata/private-repo`, 2026-09-11): the context can only be reported by a
-workflow run, no workflow can run on a repository with no refs, and the Admin's bypass is
-`pull_request`-only, so nobody can push the first commit. The documented escape hatch — open a PR
-into `develop` — needs a base branch that is exactly what cannot be created. Note that it is the
-**status-check** rule that rejects the create; the `pull_request` rule does not apply to the
-creation of a branch, which is why the rejection names only the check.
-
-`do_not_enforce_on_create: true` removes exactly that one evaluation and nothing else:
-
-- **What it exempts:** the push (or API call) that *creates* `main` or `develop`. That is the
-  bootstrap scaffold push — the one direct push the
-  [new-repo bootstrap runbook](runbooks/new-repo-bootstrap.md) has always called the
-  **bootstrap exception**. Under state (c) the exception is now *structural* rather than a matter
-  of installing the rulesets after the push: the rulesets are on from before the repo exists, the
-  create goes through, and the window closes with that push. It also means the scaffold must
-  **ride the creating push** — a second push to update a freshly created `develop` is an ordinary
-  push to a protected branch and is rejected, which is why the runbook no longer pushes empty
-  branches first.
-- **What it does not exempt:** every later push. The `pull_request` rule and the gate check apply
-  to any update of an existing branch as before, and were measured doing so on the very next push
-  after bootstrap (`GH013`, both rules cited — #156's probe, 2026-09-11). Because `deletion` is
-  on, neither branch can be removed and re-created to reopen the create-time exemption.
-- **Why not the alternatives.** Adding `bypass_mode: always` for the Admin would exempt *every*
-  push of that one person forever, which is a far larger hole than one create-time evaluation;
-  disabling the org rulesets for the duration (what unblocked #156 in practice) drops protection
-  on **every repo in the org** while the window is open; seeding the status on the commit before
-  creating the refs would work in principle but needs a PR between two scratch branches on a repo
-  that has nothing else, and it leaves the deadlock in place for the next person who forgets.
-
-The flag is **measured by [`scripts/sop-audit.sh`](../../scripts/sop-audit.sh)** on every
-ruleset that carries the gate rule: a `false` reports `misconfigured:<name>@<layer>` with
-`on_create=false (want true — #156)`, so a ruleset that regresses to GitHub's default — a
-hand edit in the UI, or a payload from before #156 — shows up in the fleet table rather than the
-next time someone tries to create a repo.
 
 ### What the rules buy
 
@@ -561,61 +509,6 @@ merge of #112 and read back verbatim on 2026-09-03 (`gh api repos/wolfpackdata/w
 the AI-review stage, and a pull request like any other rule change. The rollback for a bad gate is
 *moving the tag back*, never relaxing this ruleset.
 
-## The org layer's third ruleset — `sop-web`, and what it adds
-
-The org layer is not only the branch pair. Since 2026-09-08 it carries a third ruleset, created by
-the Admin in the GitHub UI rather than by `bootstrap-org-rulesets.sh`, and until #164 this topic
-did not mention it — a reader counting "two org rulesets" against
-`gh api orgs/wolfpackdata/rulesets` would have found three and had no text to check the third
-against. **JSON of record**, read back verbatim on 2026-09-11
-(`gh api orgs/wolfpackdata/rulesets/22598543`; server metadata omitted):
-
-```json
-{
-  "id": 22598543,
-  "name": "sop-web",
-  "target": "branch",
-  "source_type": "Organization",
-  "source": "wolfpackdata",
-  "enforcement": "active",
-  "conditions": {
-    "ref_name": { "include": ["refs/heads/main"], "exclude": [] },
-    "repository_name": { "include": ["*-web"], "exclude": [] }
-  },
-  "rules": [ { "type": "deletion" }, { "type": "non_fast_forward" } ],
-  "bypass_actors": []
-}
-```
-
-**What it is, measured:** `main` on every repository whose name ends in `-web` — two today,
-`private-repo` and `private-repo`, both `main`-only Lightweight-profile repos — cannot be deleted or
-force-pushed, by anyone: the bypass list is empty, so not even the Admin. No `pull_request` rule
-and no status check, so it gates nothing else.
-
-**What it adds on top of `sop-main`, and when:** *nothing while `sop-main` is active.*
-`sop-main` covers `~ALL` repositories — the `*-web` ones included — with the same two rules plus
-the PR gate, so on any day the pair is enforcing, `sop-web` is a strict subset of what already
-applies. Its observable effect is the other day: when the org branch pair is **disabled** — as it
-was for part of 2026-09-11 while #156 was being worked around — `main` on the web repos keeps its
-deletion and force-push protection, because this ruleset is a separate object that nobody
-switched off. That is what it buys: a floor under the two production web branches that does not
-move when the pair does. Whether that floor is the intent or a by-product of how it was created
-is the Admin's to say; this section records what the API returns, not a rationale it was not
-given.
-
-**What the audit does with it: nothing, and that is stated rather than implied.**
-[`scripts/sop-audit.sh`](../../scripts/sop-audit.sh) selects rulesets **by the two names**
-`sop-main` and `sop-develop` on every layer, so `sop-web` is neither validated nor reported — a
-`*-web` repo audits `Y` on the strength of the pair alone, exactly as any other repo does. Its
-contents above are therefore verified by hand at the date given, not continuously. Extending the
-audit to it is a separate issue if the ruleset is meant to stay; until then, a re-read of
-`orgs/wolfpackdata/rulesets/22598543` is the check.
-
-**Changing or removing it is risk-tiered** — it is org configuration, so it takes an issue, the
-AI-review stage, and a pull request recording the new JSON here, like the other three. It is
-**not** created or reconciled by `bootstrap-org-rulesets.sh`: that script owns the pair and only
-the pair (#106), and a `--remove` never touches this one, because it selects by name.
-
 ## Secrets — the rule that binds every role
 
 - **No credentials in issues, PRs, commits, logs, Notion pages, or AI prompts.** Not
@@ -628,13 +521,6 @@ the pair (#106), and a `--remove` never touches this one, because it selects by 
 - **A leaked secret is a `critical` issue** ([issues & labels](03-issues-and-labels.md)),
   filed with the secret itself **redacted**. Never paste the leaked value into the issue
   that reports it.
-- **1Password runs through one signed-in worker per session.** When a script, build, or
-  command needs 1Password, one long-lived PowerShell worker runs `op signin` once and
-  executes every secret-bearing step from a job queue in that same process — the `op`
-  session binds to the process that signed in, so a fresh `op signin` per command re-prompts
-  the approval every time. Callers and subagents enqueue jobs; each job wraps its command in
-  `op run --env-file <file> -- <cmd>`; never `op read`, never echo a secret. The worker and
-  queue scripts live in the session scratchpad, never in a repo.
 
 ## The weekly fleet audit — what counts as drift
 
@@ -655,129 +541,39 @@ performs, and it is confined to an issue the workflow itself opened and whose wh
 machine-written — every other issue is closed by its Reporter or by the Admin
 ([verification and closing](#verification-and-closing--the-queue-has-an-owner)).
 
-### The four tiers
+### The three tiers
 
 | Column | Clean | **Drift** — opens and holds the issue | Not drift |
 |---|---|---|---|
 | Rulesets | `Y` | anything else | — |
 | Labels | `Y` | anything else | — |
 | `CODEOWNERS` | `Y` | anything else | — |
-| Templates | `inherited`, `source` | `source: missing …` | `shadowing: …` — **informational, permanently** |
+| Templates | `inherited`, `source` | `source: missing …` | `shadowing: …` — **pending the sweep** |
 | `CLAUDE.md` / `AGENTS.md` | `Y` | `N`, `flagged` | — |
 | `.gitignore` | `Y` | `N` | — |
 | AI-review | `Y` | anything else | — |
 | Review gate | `Y` | anything else | — |
-| Workflows | `stub`, `copy`, `source` | `drift:`, `mismatch:`, `partial:`, `missing:`, `mixed:`, `none`, **`unswept: …`** | — (the sweep switch was thrown 2026-09-04) |
-| Reviewer | `Y` | `pending-tag: …`, `access: …`, **`no-job`** | — (same switch) |
-| Invariant | `Y` | `gap: #N …` | `nodeliv: <n>` — **informational** · a `gap:` named in `scripts/sop-invariant-accepted.txt` — **accepted** |
+| Workflows | `stub`, `copy`, `source` | `drift:`, `mismatch:`, `partial:`, `missing:`, `mixed:`, `none` | `unswept: …` — **pending the sweep** |
+| Invariant | `Y` | `gap: #N …` | `norefs: <n>` — **informational** |
 | Default branch | — | — | context, not a verdict |
 | **`?` in any column** | — | **always drift** | — |
 
-Four tiers, and the reason there are four:
+Three tiers, and the reason there are three:
 
 - **Drift** is a repo that is not what the SOP says it is, and someone has to act. It opens the
   issue and keeps it open.
-- **Pending** is work that is already scheduled: listed under its own heading, counted, and
-  **unable to open the issue**. The tier still exists in `scripts/sop-drift.sh` and **is empty
-  today**. It held exactly two values — `unswept:` (a repo still carrying a standalone workflow
-  instead of the caller stub) and, on the same switch, `no-job` in Reviewer (that same standalone
-  gate, which therefore requests no review) — while the fan-out sweep was outstanding, because
-  listing 35 repos as drift for work that was already scheduled would have trained everyone to
-  ignore the whole issue. **The sweep completed on 2026-09-04 and the switch was thrown**, so
-  both are now drift; see "the sweep switch" below. Keeping the tier is deliberate: the next
-  fleet-wide change needs it, and rebuilding it under time pressure is how it ends up wrong.
-- **Informational** is a fact nothing is going to act on. `nodeliv:` (named `norefs:` before
-  2026-10-22) counts merged pull requests that
-  [delivered](03-issues-and-labels.md#what-a-merged-pr-delivers) nothing — an unnumbered branch
-  and no `Delivers:` line; a sweep or release PR is meant to read that way, and after the merge it
-  is unfixable, so it is reported without ever escalating
-  ([issues & labels](03-issues-and-labels.md#invariant)). `shadowing:` is the
-  other one — see the ruling below.
-- **Accepted** is a `gap:` somebody looked at, decided was not a fix, and signed for by name in
-  [`scripts/sop-invariant-accepted.txt`](../../scripts/sop-invariant-accepted.txt). It is listed
-  under its own heading in the drift issue, with the reason, and it opens nothing — see the
-  ruling below. It is the only tier whose membership is a decision rather than a value.
+- **Pending** is work that is already scheduled — `shadowing:` (a repo still carrying local issue
+  and PR templates) and `unswept:` (a repo still carrying a standalone workflow instead of the
+  caller stub) are what every repo reads until the fan-out sweep runs. Listing them as drift
+  would put 35 rows in the first issue and train everyone to ignore all of it. They are listed
+  under their own heading and **do not open the issue**.
+- **Informational** is a fact nothing can act on. `norefs:` counts merged pull requests that
+  carried no `Refs #N` line; after the merge that is unfixable, and it is reported without ever
+  escalating ([issues & labels](03-issues-and-labels.md#invariant)).
 
-**`shadowing:` is a reported fact, not drift and not pending** (ruled 2026-09-03: *"no separate
-fan-out to remove the 34 repos' shadowing issue/PR templates"*). **Templates stay per-repo where
-they exist.** The org `.github` repo serves the defaults to every repo that carries none of its
-own ([cross-links](07-sop-cross-links.md)), the fan-out sweep never removed the local copies —
-`scripts/retrofit-repo.sh` says so in its own comments — and no sweep is scheduled that will. So
-the column reports which way round each repo is and stops there: it is counted and listed, it
-never opens the issue, and **the sweep switch does not apply to it**. Under the rule this
-replaced, the day that switch flipped, 34 rows of settled, deliberate state would have landed in
-the drift issue at once.
-
-**`reviewer` is a named column, and it rode the sweep switch.** It says whether labelling a PR in
-that repo actually reaches `main-wolfpack` (#116, #120). `no-job` has one cause — the repo is
-still on the pre-#105 standalone gate, which carries no `request-review` job and calls nothing
-that does — and one fix, the same caller stub the `unswept:` sweep installs. So the two rode the
-same switch and cleared together, and **since 2026-09-04 both are drift**: every repo has the
-stub or the local copy, so a repo reading either value has moved backwards. `pending-tag:` and
-`access:` were never on that switch: those are a repo that *has* been swept and still cannot
-reach the reviewer, which is drift the moment it is measured.
-
-**A `?` is never rendered as an `N`.** Every file-reading check in `scripts/sop-audit.sh`
-distinguishes a **404** — the forge answered, the file is not there, which is a measurement — from
-a call that **failed** (403, rate limit, 502, dropped connection), and only the first may produce
-`N` / `missing:` / `none` / `no-job` / `stale:`. The second is `?`, always. This is not a
-hypothetical: on 2026-09-04 two of five audit runs reported this repo's own `Review gate` as `N`
-while the workflow was present and matching on `develop` throughout, because the Contents call
-failed those two minutes. `?` is still drift, so the row is still reported — the difference is
-that it sends the reader to re-run the audit instead of to fix a file that is already correct.
-
-**A `gap:` is drift and a `nodeliv:` is not**, though both come from the same column. A `gap:` is a
+**A `gap:` is drift and a `norefs:` is not**, though both come from the same column. A `gap:` is a
 live violation of topic 03's invariant — an issue whose fix merged and which is neither labeled
 nor closed — and one `gh issue edit --add-label fixed-on-develop` clears it.
-
-**Unless the reference is a long-lived one, accepted by name.** *(This paragraph records the column as it
-stood until 2026-10-22. Since then it reads only the issues a merged pull request
-[delivers](03-issues-and-labels.md#what-a-merged-pr-delivers) — its branch number or its
-`Delivers:` lines — and `Refs #N` labels nothing, in the workflow and the audit alike, #197
-ruling #142; the accepted list below is the record of the references caught before that, and it
-shrinks as its entries go stale.)* What the Invariant column could
-actually measure was *issues a recent merged pull request **mentioned** with `Refs #N` and that are
-neither labeled nor closed* — and `Refs #N` has never claimed to be a fix. The SOP bans closing
-keywords precisely so it stays a plain cross-reference, so a merged pull request that **cites**,
-**defers** or **files** an issue was measured exactly like one that fixed it. That was deliberate:
-`fixed-on-develop.yml` labelled every `Refs` too, so the audit and the automation agreed **by
-construction** — a narrower column would have reported gaps the workflow never had a chance to
-label. (The 2026-10-22 change narrowed both together, which is why the agreement still holds.)
-#137 is the record of what it costs (twelve such references across three repositories, verified
-one by one) and of the ruling:
-
-> **"option 4, accept and annotate."**
->     — Ry, 2026-09-04
-
-**So an accepted reference is annotated, never suppressed.** Each one is named in
-[`scripts/sop-invariant-accepted.txt`](../../scripts/sop-invariant-accepted.txt), one entry per
-line, `owner/repo #N — why this reference is not a fix — YYYY-MM-DD` (three fields, separated by a
-space-em dash-space). `scripts/sop-drift.sh` still parses the row, still attributes it to its
-repository, and prints it in the drift issue under **"Known long-lived references (accepted,
-#137)"** with its reason — what it loses is only the power to open or hold the issue, so a fleet
-whose only invariant rows are accepted references is clean and silent.
-
-Three properties keep that from becoming a way to make red rows disappear:
-
-- **It is a list, not a heuristic.** Inferring acceptance from an issue's labels or the prose of
-  its body was option 3 of #137 and was not taken. Every cell in this pipeline is a measurement,
-  and an entry somebody wrote, justified and merged is one; a guess about wording is not.
-- **A `gap:` not on the list is still drift** — including one sitting in the same cell as an
-  accepted issue, because the list is applied issue by issue, not cell by cell. The 2026-08-31
-  failure the column exists to catch stays caught.
-- **The list is measured too.** An entry this run matched nothing for — its issue closed or
-  labeled `fixed-on-develop`, or the pull request that referenced it rolled out of the 30-PR
-  window, or — since 2026-10-22 (#197) — that pull request only cited it with `Refs`, which the
-  column no longer reads — is reported as a **stale entry**, informational, in the issue and named one by one on
-  the run's stderr (a clean run publishes no body and uploads no artifact, so stderr is the only
-  place a stale entry can be read). A malformed line is a hard error, never a silently skipped
-  entry. Adding an entry is a decision, so it lands like one: a pull request, with the reason in
-  the third field and the evidence in the pull request body.
-- **"Stale" is only ever said about a repository the run measured.** An entry whose repository is
-  absent from the table, or whose Invariant cell read `?`, is reported as **not checked this run**
-  — never stale. `?` means the audit did not know, and deleting an entry on the strength of a
-  failed read would turn the long-lived reference it protects into drift on the next successful
-  run. The follow-up for those is the same as for any `?`: re-run the audit.
 
 **A `?` is drift, always.** An unreadable column means the audit does not know. "We could not
 check" and "it is clean" are different sentences, and nothing in this pipeline is allowed to
@@ -789,34 +585,12 @@ confuse them. For the same reason, a run in which the audit script itself does n
 in the issue. `sop-audit.sh` grows columns; the safe default for one nobody has classified yet is
 to report it rather than to swallow it.
 
-### The sweep switch — thrown 2026-09-04
+### The pending switch, and how it flips
 
-`.github/workflows/sop-audit.yml` carries **`SOP_SWEEP_COMPLETE: 'true'`** (#132). One variable,
-read by `scripts/sop-drift.sh`, deciding whether two audit values are *pending* or *drift*.
-
-While it was `'false'` it held `unswept:` and Reviewer's `no-job` in the pending tier, because
-they were the expected state of a fleet the 6.5 fan-out had not reached yet. **The fan-out
-completed on 2026-09-04:** all 35 non-source repositories took the change from source pull request
-#127 (`b6f4089`) — the 19 `develop`-defaulted ones by auto-merge between 05:02Z and 05:19Z, the 16
-`main`-only ones merged by the Admin by hand — so each now carries the caller stub (the 32 private
-repos) or the standalone local copy (the three public ones, which cannot resolve a reusable
-workflow inside a private repository). The switch was thrown in the same pull request that made
-those values wrong, which is the rule it was written under.
-
-**From that run on, both are drift.** A repo reading `unswept:` or `no-job` has moved *backwards*
-— a stub replaced by a hand-rolled copy, or a fan-out reverted — and that is exactly what the
-drift issue exists to say out loud. It does **not** cover `shadowing:`, which is on no switch at
-all and never was after #128.
-
-**Nothing turns it back to `'false'` for *this* sweep** — there is no state in which `unswept:`
-becomes scheduled work again, so the workflow's own header says the switch "does not go back",
-and that sentence is about the sweep, not about the variable.
-
-**The mechanism is reusable, and deliberately so.** The next fleet-wide rollout runs the same
-lifecycle this one just finished: `'false'` in the pull request that starts it — so the fleet's
-in-flight state is listed as pending rather than opening the issue 35 times — and `'true'` in the
-pull request that finishes it. `scripts/sop-drift.sh --self-test` asserts both sides of
-`--sweep-complete`, which is what stops the unused half rotting between rollouts.
+`.github/workflows/sop-audit.yml` carries `SOP_SWEEP_COMPLETE: 'false'`. The fan-out sweep's own
+pull request — the one that removes the local template copies and installs the caller stubs — sets
+it to `'true'` in the same change, and from the next run `shadowing:` and `unswept:` are drift like
+everything else. One variable, flipped by the change that makes those values wrong.
 
 ### The audit's credential
 

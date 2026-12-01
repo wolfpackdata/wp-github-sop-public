@@ -138,7 +138,7 @@ gh pr view <N> -R "$REPO" --json labels -q '.labels[].name'   # confirm it is of
 
 If the reviewer posted with no open P0/P1 but left the label on, the stage did not complete —
 re-run the invocation rather than clearing it. Once the label is off, merge per
-[`github-gitflow`](../github-gitflow/SKILL.md), and `fixed-on-develop` the issues the PR **delivered** — the branch-number issue or the `Delivers:` lines, never a `Refs` citation ([topic 03](../../../docs/sop/03-issues-and-labels.md#what-a-merged-pr-delivers)).
+[`github-gitflow`](../github-gitflow/SKILL.md), and `fixed-on-develop` the issues.
 
 **If `gh pr merge` then refuses a pull request whose checks all look green, the gate is broken —
 fix the gate.** Never reach for the REST `PUT .../pulls/N/merge` endpoint: it succeeds only

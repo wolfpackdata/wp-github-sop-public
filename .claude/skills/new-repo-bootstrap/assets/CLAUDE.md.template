@@ -27,13 +27,6 @@ Full SOP page (readable from any session, mobile included):
 link doesn't resolve, warn the Requester it's dead, then search the Notion teamspace for
 the *Wolfpack Notion SOP* page (Wolfpack Document Hub) to recover the current URL.
 
-## Secrets — 1Password
-When a script, build, or command needs 1Password, start **one long-lived PowerShell worker per
-session** that runs `op signin` once and executes every secret-bearing step from a **job
-queue** in that same process — never a per-command `op signin`. Jobs wrap their command in
-`op run --env-file <file> -- <cmd>`; never `op read`, never echo a secret. Rule:
-`docs/sop/09-roles-and-permissions.md` § Secrets in `wolfpackdata/wp-github-sop-public`.
-
 ## What this repo is
 <REQUIRED — supplied by the user, never invented or left as a placeholder.
 One or two lines: what the app is, and anything the SOP should bend for —

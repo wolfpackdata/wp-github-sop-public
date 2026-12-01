@@ -48,12 +48,6 @@ The standard operating procedure for all git and GitHub work in Wolfpack reposit
     out-of-scope P0/P1), the two labels, structural independence, and the file-based handoff
     contract.
 
-### Rules index
-
-- **[Rules index](rules-index.md)** — every normative statement in topics 01–10 and the four live
-  runbooks, one row per rule with a stable ID, where it lives, and what enforces it; ends with the
-  list of rules nothing enforces.
-
 ### Runbooks
 
 Step-by-step procedures (the numbered topics above are the *rules*; these are the *how*):
@@ -82,13 +76,11 @@ Templates:
 
 - **[Round-report template](reports/TEMPLATE.md)** — copy to `vX.Y.Z-report.md` per round.
 
-### History
+### Planning
 
-Records of what happened live under [`docs/history/`](../history/README.md); nothing there is binding.
-
-- **[Skills graduation plan](../history/skills-graduation-plan.md)** — the docs → skills roadmap,
+- **[Skills graduation plan](skills-graduation-plan.md)** — the docs → skills roadmap,
   including reconciling the drifted `github-gitflow` skill and a `create-github-issue` skill.
-- **[Skills smoke test](../history/skills-smoke-test.md)** — end-to-end validation that the workbench's
+- **[Skills smoke test](skills-smoke-test.md)** — end-to-end validation that the workbench's
   skills work and follow the SOP.
 
 ### Worked example
@@ -108,7 +100,7 @@ Records of what happened live under [`docs/history/`](../history/README.md); not
 | Who merges? | **`develop`: self-merge, no pre-merge review except a risk-tiered PR (next row)** — the **Maintainer** (or the AI Implementer under their identity) merges; a repo with a build or test surface carries **CI on PRs into `develop`** as the reproducible gate, complemented by full suites green locally, stated in the PR body ([topic 02](02-commits-and-prs.md)); the issue's **Reporter** (Admin as fallback) reviews post-merge. **`main`: external review (the AI Reviewer) before merge, then the Admin's approval** — nobody else's counts ([topic 09](09-roles-and-permissions.md)). |
 | Who reviews? | **`develop`: self-merge — but a risk-tiered PR needs the AI Reviewer (`main-wolfpack`) first** (auth, data migration, security, release tooling, CI/rulesets, the SOP & skills other agents obey). **`main`: the AI Reviewer, then the Admin approves** — in that order; two distinct accounts in the timeline. The reviewer submits a verdict and clears `needs-ai-review` on `APPROVE`. An open **P0/P1 blocks the merge** unless the Admin overrides with a reason in the PR ([topic 10](10-ai-review.md)). |
 | Closing an issue | **Never** via PR/commit keywords. Reference plainly (`#N` / `Refs #N`); the **Admin or the issue's Reporter** closes it after verifying. |
-| After a PR merges to `develop` | Add `fixed-on-develop` to every issue it [delivered](03-issues-and-labels.md#what-a-merged-pr-delivers) — the issue in its `prefix/N-slug` branch, or the ones its `Delivers: #N` lines name. `Refs #N` labels nothing. |
+| After a PR merges to `develop` | Add `fixed-on-develop` to every issue it addressed. |
 | Release | `develop` → `main` PR, tagged `vX.Y.Z`. |
 | Version bump | The **round triggers** the bump; the **highest-impact change in it sizes** it (major / minor / patch) — **only with the Admin's explicit confirmation**. |
 

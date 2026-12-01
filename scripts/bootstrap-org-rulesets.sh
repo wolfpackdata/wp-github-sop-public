@@ -39,10 +39,9 @@
 # that is what makes "the org layer replaces the per-repo layer" a checkable claim rather than a
 # hope. Every behavioural field is stated here, including the two that GitHub would otherwise
 # default for us: `require_extra_approval_for_unattributed_changes` (true) and
-# `do_not_enforce_on_create` (TRUE since #156 — GitHub's default is false, and false is what the
-# fleet carried until then). Neither was SENT before #106, so each held whatever GitHub defaults
-# it to — and a default that changes would move the protection on every repo with nothing
-# recording what was intended.
+# `do_not_enforce_on_create` (false). They read back that way on all 72 live per-repo rulesets
+# today, but they were never SENT, so they held whatever GitHub defaults them to — and a default
+# that changes would move the protection on every repo with nothing recording what was intended.
 #
 # WHAT COMES BACK IS NOT WHAT WENT OUT. A ruleset read from the API carries fields this script
 # never sends and must never be diffed against as if it did:
@@ -166,20 +165,14 @@ ruleset_json() {
   # assets/workflows/ai-review-gate.yml publishes -- not a job name (the job is
   # `publish-gate-status`, #97/#122) — change one and the other silently un-requires the check.
   # `strict_...policy` is false on purpose: requiring the branch be up to date before every merge
-  # is a rebase queue, and is not what this check is for. `do_not_enforce_on_create` is TRUE
-  # (#156): a required status check is evaluated on the CREATION of a matching ref too, and on a
-  # brand-new repo nothing can ever have reported the context on the first commit — no workflow
-  # runs on a repository with no refs — so with `false` the first push of `main` and `develop` is
-  # rejected and the repo cannot be bootstrapped at all under org rulesets (measured on
-  # wolfpackdata/private-repo, 2026-09-11). `true` exempts only the create; every
-  # later push to an existing branch is still gated, and the `deletion` rule means a permanent
-  # branch can never be re-created to reopen the window. See docs/sop/09-roles-and-permissions.md
-  # ("Why do_not_enforce_on_create is true") and docs/sop/runbooks/new-repo-bootstrap.md.
+  # is a rebase queue, and is not what this check is for. `do_not_enforce_on_create` is false so
+  # the gate also applies to a ref created by a push, matching what is live (#106). See
+  # docs/sop/10-ai-review.md.
   if [[ "$gate" == "true" ]]; then
     status_rule=',
     { "type": "required_status_checks", "parameters": {
         "strict_required_status_checks_policy": false,
-        "do_not_enforce_on_create": true,
+        "do_not_enforce_on_create": false,
         "required_status_checks": [
           { "context": "needs-ai-review must be clear" }
         ]

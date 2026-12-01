@@ -31,7 +31,7 @@ one in its `CLAUDE.md`.
   (see [versioning](04-versioning-and-changelog.md)).
 - **Under Release-train, `develop` is also the *GitHub* default branch** — set at repo creation
   with `gh repo edit "$REPO" --default-branch develop`
-  ([bootstrap runbook](runbooks/new-repo-bootstrap.md#9-commit-the-scaffold-and-push-both-branches--the-bootstrap-exception)). The default
+  ([bootstrap runbook](runbooks/new-repo-bootstrap.md#2-establish-main-and-develop)). The default
   is what PRs target, and it is also **the branch Claude Code on web and mobile cuts each
   session's working branch from**: a repo left defaulting to `main` starts every one of those
   sessions behind the trunk, silently. Under **Lightweight**, `main` *is* the integration branch
@@ -130,12 +130,10 @@ or acceptance tracking, file the issue regardless.
 > bypass is `pull_request`-only, so even they cannot push straight to `main`. A direct push
 > is rejected with `GH013: … Changes must be made through a pull request`. See
 > [the two rulesets](09-roles-and-permissions.md#the-two-rulesets). One audited carve-out
-> exists: a **brand-new repo's bootstrap** pushes its initial scaffold with the push that
-> *creates* `main` and `develop` — under the org rulesets the gate check exempts a branch
-> creation (`do_not_enforce_on_create: true`, #156) and the `pull_request` rule does not apply
-> to one; where rulesets are applied per repo, none is installed yet
-> ([new-repo bootstrap](runbooks/new-repo-bootstrap.md), §9 then §10). The window closes
-> permanently with that push: the branches exist, and every later push is gated. If a repo ever *should*
+> exists: a **brand-new repo's bootstrap** pushes its initial scaffold to `develop` in the
+> moment **before** any ruleset is installed
+> ([new-repo bootstrap](runbooks/new-repo-bootstrap.md), §9 then §10) — the window closes
+> permanently when the rulesets apply, one step later. If a repo ever *should*
 > take direct commits, that is a change to the ruleset covering it — name the ruleset or
 > exemption in the repo's `CLAUDE.md`; never assume none is applied.
 

@@ -2,25 +2,35 @@
 #
 # docs-link-check.sh — READ-ONLY check that every internal Markdown link still resolves.
 #
-# Relative paths and heading anchors, in every tracked `*.md` file: a renamed heading or a moved
-# file breaks a link silently, so this is the check to run before merging a rename (#50). Purely
-# local — no network, no `gh`, no writes; it reads the working tree and `git ls-files`.
+# The documentation audit for *internal* references: relative paths and heading anchors, in
+# every tracked `*.md` file. A renamed heading or a moved file breaks a link silently — the
+# text still reads fine and nothing fails until a reader clicks it. This script is what turns
+# that into a check you can run before merging a rename (#50).
+#
+# Purely local: no network, no `gh`, no writes. It reads the working tree and `git ls-files`.
 #
 # What it checks, per inline link `[text](target)`:
 #   * relative path       — resolves from the linking file's directory and is tracked in git.
 #   * `path#anchor`       — the path resolves AND the anchor matches a heading in that file.
 #   * `#anchor`           — matches a heading in the same file.
 #
-# What it skips, deliberately and silently: absolute URLs (anything with a scheme — `http:`,
-# `https:`, `mailto:`, `notion:`, …); root-relative targets beginning with `/`, which GitHub reads
-# as site-root rather than repo-root; targets carrying a placeholder (`<owner>`, `{{x}}`, `$VAR`),
-# which are templates, not references; reference-style links (`[text][ref]`) and bare autolinks,
-# neither of which is used here; and anything inside a fenced code block or an inline code span,
-# whose delimiters are matched by LENGTH per CommonMark — an N-backtick span closes only on a run
-# of exactly N, and a fence only on a run of the same character at least as long as its opener.
+# What it skips, deliberately and silently:
+#   * absolute URLs — anything with a scheme (`http:`, `https:`, `mailto:`, `notion:`, …).
+#     Whether the outside world is reachable is not this script's job.
+#   * root-relative targets beginning with `/` — GitHub reads those as site-root, not repo-root.
+#   * targets carrying a placeholder (`<owner>`, `{{x}}`, `$VAR`) — templates, not references.
+#   * anything inside a fenced code block or an inline code span, so the SOP's own examples of
+#     links and commands are never mistaken for links. Delimiters are matched by LENGTH, per
+#     CommonMark: an N-backtick span closes only on a run of exactly N, and a fence closes only
+#     on a run of the same character at least as long as its opener — so ``a ` b`` stays whole
+#     and a ``` line inside a ```` block does not end it early.
+#   * reference-style links (`[text][ref]`) and bare autolinks — neither is used here.
 #
-# **Any finding is a broken reference, not a style nit.** Output is one line per break,
-# `file:line: target — reason`. Exit 0 and silent when clean; exit 1 when anything is broken.
+# **Any finding is a broken reference, not a style nit.** Output is one line per break:
+#
+#   file:line: target — reason
+#
+# Exit 0 and silent when clean; exit 1 when anything is broken.
 #
 # Usage:
 #   scripts/docs-link-check.sh
@@ -42,21 +52,30 @@
 #
 # Anchors are slugged the way GitHub does it: drop the `#`s, strip markdown formatting
 # (`**`, `*`, backticks, `~~`, and `[text](url)` down to its text), lowercase, delete every
-# character that is not a letter, digit, `_`, or `-`, then turn spaces into hyphens; a heading
-# repeated within one file gets `-1`, `-2`, … on the later copies, same as GitHub. Anchors are
-# compared case-sensitively, so an uppercase fragment — one github.com will not jump to — fails.
+# character that is not a letter, digit, `_`, or `-`, then turn spaces into hyphens. A
+# heading repeated within one file gets `-1`, `-2`, … on the later copies, same as GitHub.
 #
-# Known limitations, stated rather than hidden: non-ASCII characters are dropped rather than
-# lowercased (right for this repo's punctuation, wrong for an accented word in a heading); a link
-# split across lines between `](` and its target is not seen; a target containing parentheses is
-# not parsed; setext headings (underlined with `===` / `---`) are not collected, and this repo has
-# none; and code-span delimiters are matched by length but NOT by escaping, so a line mixing
-# escaped and real backticks can pair them wrongly — a false positive, never a missed break.
-# **Indented (4-space) code blocks are read as prose, not skipped** — only fenced blocks and
-# inline spans are — because a 4-space indent here is almost always a list continuation carrying
-# real links, and skipping those would blind the checker to dozens of live references. A genuine
-# indented code block holding a link-shaped string is a false positive; wrap it in a fence (and a
-# fence indented four or more spaces is unrecognised for the same reason).
+# Anchors are compared case-sensitively against those slugs. Since every generated slug is
+# lowercase, an uppercase fragment is one github.com will not jump to, and it fails here.
+#
+# Known limitations, stated rather than hidden:
+#   * non-ASCII characters are dropped rather than lowercased — right for the punctuation this
+#     repo uses (em dashes, curly quotes, arrows), wrong for an accented word in a heading.
+#   * **indented (4-space) code blocks are read as prose, not skipped** — only fenced blocks
+#     and inline spans are. That is deliberate: in this repo a 4-space indent is almost always
+#     a list continuation carrying real links (`docs/sop/02-commits-and-prs.md`,
+#     `docs/sop/runbooks/release.md`), and skipping those would blind the checker to dozens of
+#     live references to buy immunity from a form the SOP does not use. A genuine indented code
+#     block containing a link-shaped string would be a false positive; wrap it in a fence.
+#   * a link split across lines between `](` and its target is not seen.
+#   * a target containing parentheses is not parsed.
+#   * setext headings (underlined with `===` / `---`) are not collected; this repo has none.
+#   * code-span delimiters are matched by length but NOT by escaping: a backslash-escaped
+#     backtick (\`) still counts toward a run, so a line mixing escaped and real backticks can
+#     pair them wrongly. Rare enough to leave; a wrong pairing shows up as a false positive,
+#     never a missed break.
+#   * a fence indented four or more spaces (a code block nested deep inside a list) is not
+#     recognised as a fence, for the same reason indented blocks are read as prose.
 #
 # Requires: bash 4+, git. See docs/sop/07-sop-cross-links.md.
 

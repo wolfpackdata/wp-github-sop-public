@@ -75,53 +75,6 @@ write outside the repo if I explicitly direct it in that moment, for that specif
 **Why:** session-scoped blast radius should be a default constraint, not a judgment call
 made fresh each session.
 
-## Token discipline (every session, set 2026-09-05)
-
-- **Bound every command's output.** Select fields (`--json`, `--jq`), summarize before
-  dumping (`git diff --stat` before `git diff`, `git log --oneline`), cap with `| head`.
-  Output over ~200 lines goes to the scratchpad; read slices from there.
-- **Read the part, not the file.** Past ~500 lines use offset/limit or Grep with context.
-  Never re-read a file just written or edited.
-- **Delegate breadth, keep the conclusion.** A sweep touching more than ~5 files goes to a
-  subagent that returns findings plus a file pointer, never the file contents. (This is the
-  `ultracode` subagent-discipline rule below, applied to every session, not just that keyword.)
-- **Always-loaded text is paid every session.** Anything added to this file, a repo
-  `CLAUDE.md`, or a `SKILL.md` must name what it displaces. A `SKILL.md` carries decision
-  rules only — detail belongs in reference files it points at, loaded on demand.
-- **Records never live where rules live.** One canonical location per rule; history in its
-  own tree, labelled. A document that only grows has not been re-read — report add:delete
-  each round.
-
-**Why:** ranked by tokens × frequency, the expensive files are the always-loaded ones, not
-the big ones. Measured 2026-09-05 on AKASHA: this file 10,320 tok every session on every
-project; `github-gitflow/SKILL.md` 7,374 tok on every git session; a whole SOP topic read,
-by contrast, is rare. These rules are ~270 tokens and pay for themselves the first time one
-prevents an unnecessary full-file read.
-
-## 1Password — one signed-in worker per session (set 2026-10-07)
-
-Whenever a script, build, or command needs 1Password (`op signin`, `op run`, any
-secret-bearing step), **start ONE long-lived PowerShell worker** that runs `op signin` once
-and then executes every secret-bearing step from a **job queue** in that same process. The
-1Password approval prompt then appears **once per session (or per prompt)**, not once per
-command.
-
-- Callers — Claude and every subagent — **enqueue** job scripts to the worker; **never spawn
-  a fresh `op signin` process per command** while the worker is up. The `op` session binds
-  to the PowerShell process that signed in; any other process (incl. Git Bash `op`)
-  re-prompts or fails.
-- Each job `Set-Location`s to its own directory and wraps its command in
-  `op run --env-file <file> -- <cmd>`; env vars a job sets are reset after it. Never
-  `op read`, never echo a secret.
-- Worker + queue scripts live in the **session scratchpad**; recreate them each session.
-  An unanswered prompt shows as "authorization timeout" / "account is not signed in";
-  "cannot connect to desktop app" means the 1Password app isn't running. The re-prompting is
-  1Password's behavior, not my settings — don't suggest settings changes.
-
-*Displaces:* ad-hoc per-command `op signin` invocations, and the need to restate this
-pattern in each repo's memory (repo-level copy is a pointer in the bootstrap templates, to
-`docs/sop/09-roles-and-permissions.md` § Secrets).
-
 ## Notion SOP (applies to my whole workspace) — Wolfpack Notion SOP v1.1.0
 
 I keep dedicated skills for creating/linking pages in my Wolfpack team space — **prefer them over ad-hoc page creation**: `notion-create-project`, `notion-create-task`, `notion-create-product`, `notion-create-client`, `notion-link-task-github`. The **Notion team space is always authoritative** for icons, templates, and schema — when a skill and this file disagree with the live space, the live space wins. The "Icon & Property Color Legend" page in the Wolfpack Document Hub governs icons/colors. The "Wolfpack AI Tech Stack" page (same Document Hub) is a live, reference-only catalog of every tool/platform/MCP connection in my stack — consult it before assuming what is or isn't connected; it carries no secrets or SOP content. When I demonstrate a new convention in Notion, capture it into the relevant skill and ask before assuming. The full SOP page: [Wolfpack Notion SOP](https://app.notion.com/p/39dc70e5c7b481078ab8e2f2de4603b8) — if that link doesn't resolve, warn me it's dead, then search the Notion teamspace for the *Wolfpack Notion SOP* page to recover the current URL. Every repo's `CLAUDE.md` embeds the same link (per `docs/sop/07-sop-cross-links.md` in `wp-github-sop`) so mobile/in-repo sessions can reach it.
@@ -225,7 +178,7 @@ Because the SOP lives in those skills, it loads only when work actually touches 
 - **GitFlow (default "Release-train" profile):** `main` (releasable only) and `develop` (integration) are permanent — never commit to either directly. Work lands via a `prefix/issue-number-kebab-slug` branch → PR → **squash-merge into `develop`** → delete the branch. Use `fix/`, not `bugfix/`. One issue → one branch → one PR (trivial-edit and emergency/hotfix carve-outs are audited exceptions). Releases are `develop` → `main` PRs merged with a **merge commit — never squash** (so the `vX.Y.Z` tag stays reachable from `main`), tagged `vX.Y.Z`. A repo may opt into a lighter `main`-only profile in its `CLAUDE.md`.
 - **Conventional Commits with an area scope** (`feat(matrix): …`, `fix(compare): …`, `test(e2e): …`).
 - **"New issue" = create and stop.** When the Requester — usually me — says "new issue" and describes a change, that is shorthand for *file the issue, leave it open, and do not start the work* — only implement if the Requester explicitly says so ("and process it", "and fix it").
-- **Issues stay open until they're verified.** Never use closing keywords (`Closes`/`Fixes`/`Resolves #N`) in PRs or commits — reference plainly (`#N` / `Refs #N`). After a PR merges to `develop`, label every issue it **delivered** **`fixed-on-develop`** (create it if missing: color `0e8a16`) — delivered = the issue in the `prefix/N-slug` branch, or exactly the issues the body's `Delivers: #N` lines name; `Refs #N` is a citation and labels nothing (topic 03 → *What a merged PR delivers*). The issue's **Reporter** verifies and closes it; as **Admin** I'm the fallback and may close any issue. Invariant: every issue merged to `develop` is either `fixed-on-develop` or closed.
+- **Issues stay open until they're verified.** Never use closing keywords (`Closes`/`Fixes`/`Resolves #N`) in PRs or commits — reference plainly (`#N` / `Refs #N`). After a PR merges to `develop`, label every issue it addressed **`fixed-on-develop`** (create it if missing: color `0e8a16`). The issue's **Reporter** verifies and closes it; as **Admin** I'm the fallback and may close any issue. Invariant: every issue merged to `develop` is either `fixed-on-develop` or closed.
 - **Never merge or commit to `main` without my explicit instruction** — `main` approval is **Admin-only and enforced**, by `.github/CODEOWNERS` (`* @ryan-wolfpack`) plus the `sop-main` ruleset requiring one Code Owner approval, so no one else's approval counts. After a `develop` → `main` release completes, **ask** whether to close the issues that shipped — never auto-close.
 - **Classify every issue on creation** with a default label — `bug` / `enhancement` / `documentation` (more than one allowed) — plus **`critical`** (color `b60205`) when it blocks a core workflow or risks data loss.
 - **Review split by destination:** into `develop`, the **Maintainer self-merges with no pre-merge review** (the issue's **Reporter** reviews post-merge and reopens as needed, with me as fallback). **CI where there's something to run:** a repo with a build or test surface carries **one inexpensive CI workflow** (format/lint, unit tests, build) on PRs into `develop` — that is the reproducible gate; the repo's full suites run green locally and stated in the PR body **complement** it, they don't replace it. A doc-only repo has nothing to run — don't invent a suite. Risk-tiered exception — **auth · data migration · security · release tooling · CI, rulesets, and repository configuration · the SOP and the skills other agents obey** (`docs/sop/`, `.claude/skills/`, `CLAUDE.md` / `AGENTS.md`) — a change touching any of those six tiers requires the **AI Reviewer** before merge, and I may additionally require a human. Into `main` (releases), the **AI Reviewer's external review happens before the merge, then my approval as Admin**.

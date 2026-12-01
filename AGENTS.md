@@ -29,7 +29,9 @@ reviews; its approval never satisfies the `main` gate).
 **Every change here lands through a pull request** — branch → PR into `develop` →
 squash-merge. **Never commit or push directly to `develop` or `main`**, whatever the size of
 the change; the `sop-develop` ruleset rejects it (`GH013: Changes must be made through a pull
-request`). A trivial edit may skip the *issue*, never the *PR*.
+request`). A trivial edit may skip the *issue*, never the *PR*. This repo carried a
+direct-to-`develop` shortcut until 2026-08-30 — it is gone; older references to it are history,
+not instruction.
 
 ## Notion workspace
 Work that touches the Notion team space follows the Wolfpack Notion SOP —
@@ -44,17 +46,10 @@ Requester it's dead, then search the Notion teamspace for the *Wolfpack Notion S
 
 ## What this repo is
 A **workbench for authoring the Wolfpack GitHub SOP** — the standard operating procedure
-that governs git/GitHub work across all of Ry's repos. It is **documentation with a script
-surface, not an application**: no build, no runtime, but four scripts carry `--self-test`
-(`sop-audit.sh`, `sop-drift.sh`, `docs-link-check.sh`, `review-queue.sh`) and
-`.github/workflows/script-self-tests.yml` runs three of them on every pull request.
-`scripts/docs-link-check.sh` is the link check topic 07 has run before merging a PR that renames a
-heading or moves a file (`R-07-011` in `docs/sop/rules-index.md`).
+that governs git/GitHub work across all of Ry's repos. It is **documentation, not an
+application**: there is no build, no test suite, and no runtime to verify.
 
-- The SOP topic docs and the live runbooks live under [`docs/sop/`](docs/sop/);
-  [`docs/sop/rules-index.md`](docs/sop/rules-index.md) lists every normative statement, where
-  it lives, and what enforces it.
-- Records of what happened — round reports, dated runbook records, plans — live under
-  [`docs/history/`](docs/history/README.md); nothing there is binding.
-- The authoritative SOP text is `docs/sop/` in this repo; the user-level `~/.claude/CLAUDE.md`
-  carries only a thin pointer plus a compact load-bearing-essentials safety net.
+- The SOP topic docs live under [`docs/sop/`](docs/sop/).
+- The authoritative SOP text is currently the "GitHub SOP" section of the user-level
+  `~/.claude/CLAUDE.md`, being migrated here; as this repo matures it becomes the source
+  of truth (roadmap task 10).

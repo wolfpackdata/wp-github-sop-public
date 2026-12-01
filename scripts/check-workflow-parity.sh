@@ -3,26 +3,37 @@
 # check-workflow-parity.sh — prove the public-repo standalone copies have not drifted from the
 # reusable workflows they are copies of (#105).
 #
+# THE PROBLEM THIS EXISTS FOR
 # Since #105 there is ONE copy of each workflow's logic, in `.github/workflows/`, as a reusable
 # `on: workflow_call` workflow. The 32 private repos reach it through an eleven-line caller stub
 # pinned `@workflows-v1`. The three PUBLIC repos — `setmaster`, `wp-website` and
-# `wolfpackdata/.github` — cannot reach it at all (a public repository cannot resolve a reusable
-# workflow in a private one, whatever the source's Actions access level; measured 2026-09-03), so
-# they carry a STANDALONE copy from `assets/workflows-local/`. That second place the logic lives
-# is tolerable only while it is provably the SAME logic — so this script proves it, and
+# `wolfpackdata/.github` — cannot reach it at all: a public repository cannot resolve a reusable
+# workflow in a private one, whatever the source's Actions access level (measured 2026-09-03,
+# `Invalid workflow file … workflow was not found`). So they carry a STANDALONE copy from
+# `assets/workflows-local/`, and that copy is a second place the logic lives.
+#
+# A second place the logic lives is exactly the failure the reusable design was built to remove.
+# It is tolerable only while it is provably the SAME logic — so this script proves it, and
 # `scripts/retrofit-repo.sh` refuses to run when it fails.
 #
+# WHAT IT COMPARES, AND WHAT IT DELIBERATELY DOES NOT
 # Each pair is split by a marker line that appears, verbatim, in both files:
+#
 #   # ======================== SHARED BODY BEGIN ========================
-# ABOVE it the two files legitimately differ — banner comments, `name:`, and the `on:` block, one
-# `workflow_call` and the other the real trigger list. That difference IS the exception.
+#
+# ABOVE it the two files legitimately differ: their banner comments, their `name:`, and their
+# `on:` block — one is `workflow_call`, the other carries the real trigger list. That difference
+# IS the exception; it is the whole reason two files exist.
 #
 # BELOW it — `permissions:`, `jobs:`, every line of the step script — the two files must be
 # byte-identical. Comparison is on NORMALIZED bytes, and "normalized" means line endings and only
 # line endings (`tr -d` of the carriage return), the same standard docs/sop/10-ai-review.md holds
 # a byte-identity proof to. Nothing else is forgiven: not whitespace, not a trailing newline, not
-# "semantically the same YAML". A missing marker is a FAILURE, not a skip — a file that lost its
-# marker is a file whose parity nobody is checking any more.
+# "semantically the same YAML". The moment this script starts forgiving a difference a human
+# made, it stops proving anything.
+#
+# A missing marker is a FAILURE, not a skip. A file that lost its marker is a file whose parity
+# nobody is checking any more, which is the same hole one commit later.
 #
 # Usage:
 #   scripts/check-workflow-parity.sh            # quiet on success, exit 0
@@ -30,7 +41,7 @@
 #
 # Exit: 0 every pair matches · 1 at least one pair drifted, or a file/marker is missing.
 #
-# Read-only: it writes nothing outside its own temp directory and touches no repository but this
+# Read-only. It writes nothing outside its own temp directory and touches no repository but this
 # checkout. See docs/sop/10-ai-review.md ("The public-repo exception") and
 # scripts/retrofit-repo.sh.
 

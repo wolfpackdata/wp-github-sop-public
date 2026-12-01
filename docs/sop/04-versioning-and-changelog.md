@@ -74,15 +74,6 @@ A **release** promotes `develop` to `main`:
   to be an `x.y.0`. If `develop` is at `v3.0.4` when the Admin signs off, that is the release.
 - Releasing is gated on **the Admin's sign-off** (e.g. after verifying a run of fix rounds
   against real data), never automatic.
-- **Before the sign-off, exercise what the round changed.** Every runbook and script the
-  release range touched is walked end to end on the live configuration; a round that changes
-  what applies to a repository before or at creation (rulesets, org configuration, the
-  bootstrap runbook, the workflow templates) includes a throwaway-repo bootstrap with the org
-  rulesets `active` (#156). See the [release runbook](runbooks/release.md).
-- **The release review is a whole-release review, and the merge waits for it.** Per-PR
-  reviews are diff-scoped and cannot see a defect that lives between correct diffs; a release
-  merged ahead of its review's verdict is the #148 shape and takes a written Admin override,
-  never silence.
 - **The approving role is the Admin, and it is enforced.** `.github/CODEOWNERS` plus the
   `main` ruleset require one approval **from a Code Owner**; the AI Reviewer's external
   review precedes it but never substitutes for it. See

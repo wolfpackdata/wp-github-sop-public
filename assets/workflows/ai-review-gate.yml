@@ -47,12 +47,6 @@
 # FORK PRs ARE UNCHANGED AND STILL FAIL CLOSED. A fork PR's token is read-only whatever this
 # block says; the check run cannot be published, the required context is expected-and-never-
 # reported, and the merge is blocked. Push the branch to the repository and open the PR there.
-#
-# FAN-OUT PROVENANCE — a sweep that copies this file inherits the review of the pull request named
-# by `--source-pr`, and `scripts/retrofit-repo.sh` accepts that pull request only when its OWN
-# reviewed diff touched this path, so when a change splits the four workflow templates across two
-# pull requests the next fan-out needs one pull request — a header-only edit is enough — whose diff
-# touched every template it will copy (docs/sop/10-ai-review.md, "The evidence the PR must carry").
 
 name: AI review gate
 

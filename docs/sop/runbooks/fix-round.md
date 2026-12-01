@@ -58,12 +58,7 @@ BODY
 )"
 ```
 
-- **Reference the issue plainly** (`Refs #N`) — **never** `Closes/Fixes/Resolves`. The
-  `fix/N-kebab-slug` branch is what marks #N as
-  [delivered](../03-issues-and-labels.md#what-a-merged-pr-delivers); the `Refs` line is a
-  citation and labels nothing. When the PR delivers more than its branch's issue, add one
-  `Delivers:` line listing **every** delivered issue, the branch's own included
-  (`Delivers: #N, #M`) — the line replaces the branch number, it does not add to it.
+- **Reference the issue plainly** (`Refs #N`) — **never** `Closes/Fixes/Resolves`.
 - Paste real verification results in the PR body (the PR template has the block).
 - **The body follows the [PR template](../../../.github/PULL_REQUEST_TEMPLATE.md)** —
   the title carries the summary; the body carries plain refs, risk tier, acceptance criteria met, local verification, review handoff
@@ -93,10 +88,7 @@ gh issue edit N -R "$REPO" --add-label fixed-on-develop
 - **Squash-merge into `develop`**, delete the branch. The merge is the **Maintainer's**
   (or the AI Implementer's, under that human's identity) — `develop` needs no pre-merge
   approval.
-- **Immediately** add `fixed-on-develop` to every issue the PR
-  [delivered](../03-issues-and-labels.md#what-a-merged-pr-delivers) — the issue in its
-  `prefix/N-slug` branch, or the ones its `Delivers:` lines name; a `Refs #N` labels nothing.
-  `fixed-on-develop.yml` does it where installed; by hand where not. This upholds
+- **Immediately** add `fixed-on-develop` to every issue the PR addressed — this upholds
   the invariant (merged ⇒ labeled or closed). Do **not** close the issue; the issue's
   **Reporter** verifies it, with the **Admin** as fallback.
 
@@ -148,13 +140,11 @@ The tag marks **what was delivered** on `develop`; verification status stays wit
 
 - [ ] Round boundary set by the **Maintainer**; every item is a labeled issue.
 - [ ] Each issue → its own `fix/` or `feature/` branch → one PR into `develop`.
-- [ ] PRs reference issues with `#N` / `Refs #N` (no closing keywords), each on a
-      `prefix/N-slug` branch or with a `Delivers:` line for what it fixes; verification pasted.
+- [ ] PRs reference issues with `#N` / `Refs #N` (no closing keywords), verification pasted.
 - [ ] Every **risk-tiered** PR in the round carried `needs-ai-review`, got its AI review
       before merge, and merged with **no open P0/P1** (or a written Admin override).
 - [ ] All PRs squash-merged; branches deleted; every issue labeled `fixed-on-develop`.
-- [ ] Round report written from the template, its *Runbooks exercised* line filled in — the
-      [release gate](release.md) reads it.
+- [ ] Round report written from the template.
 - [ ] Bump **confirmed by the Admin**, sized by the round's highest-impact change.
 - [ ] One PR bumps every version string + `CHANGELOG.md` (linking the report).
 - [ ] Merge commit tagged `vX.Y.Z` on `develop`.

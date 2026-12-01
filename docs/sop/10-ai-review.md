@@ -19,7 +19,7 @@ advisory.**
 | PR | AI review | Why |
 |---|---|---|
 | **A risk-tiered `develop` PR** — one that touches **auth**, **data migration**, **security**, **release tooling**, or edits **CI**, **rulesets**, or **the SOP / skills that other agents obey** | **Required** before merge. The Admin may additionally require a human reviewer. | These are the changes where a bad merge is expensive or invisible. SOP and skill edits are in the tier because they change what *every* later agent does. |
-| **Every release PR** (`develop` → `main`) | **Required** before merge. | Codex **is** the "external review" the [release runbook](runbooks/release.md) has always demanded. The **Admin's approval stays separate** and is the one that satisfies the ruleset — the review precedes it and never substitutes for it. It is also the **only review that sees the whole `main...develop` range** — per-PR reviews are diff-scoped, and a defect between correct diffs (#156) has no diff to review — so the **merge waits for its verdict** (#148). And it is not the first gate: **before the Admin signs off, every runbook and script the release range touched is exercised end to end on the live configuration** — with a throwaway-repo bootstrap under the `active` org rulesets when the round touches rulesets, org configuration, the bootstrap runbook or the workflow templates (#156); see the [release runbook](runbooks/release.md). |
+| **Every release PR** (`develop` → `main`) | **Required** before merge. | Codex **is** the "external review" the [release runbook](runbooks/release.md) has always demanded. The **Admin's approval stays separate** and is the one that satisfies the ruleset — the review precedes it and never substitutes for it. |
 | **Everything else** | **Optional / advisory.** | Request it when the diff is large or the implementer is unsure. Outside the tiers a `develop` PR still self-merges on the local/CI gate ([commits & PRs](02-commits-and-prs.md)). |
 
 > **The tiers are about what the diff touches, not how big it is.** A one-line edit to a
@@ -142,107 +142,6 @@ codex exec -p review -C "$RUN" "Use the wp-independent-review skill. Review PR #
   `main-wolfpack` takes it off** — the label means *pending*, not *reviewed*. The implementer
   never removes it; the Admin's written override is the one other path
   ([What blocks a merge](#what-blocks-a-merge)).
-
-### The trigger — `review_requested` for `main-wolfpack` (Stop 7b, 2026-09-04)
-
-Everything above describes a review a person or an agent asks for by hand. **What starts a review
-without anybody remembering to** was the open question, ranked but deliberately unanswered until
-the loop had run manually twice. It is now answered:
-
-> **Admin ruling, Stop 7b, 2026-09-04:** *"confirm review_requested"*
-
-**One trigger is implemented and no other.** Nothing fires on `labeled`, no schedule is installed,
-and no hook launches a review. The rejected candidates and the reasoning are on
-[Multi-Model task 10](https://app.notion.com/p/3cac70e5c7b4813cb5e4c663fe6e8577); what follows is
-only what exists.
-
-**The event, and its producer.** The trigger is the `pull_request` `review_requested` event with
-`requested_reviewer.login == main-wolfpack`. Nothing new had to be built to emit it: the
-`request-review` job in the reusable gate has derived that request from the `needs-ai-review`
-label since #117 ([the automatic request](#the-automatic-request--the-label-is-the-request)), and
-the re-request Claude makes after pushing fixes emits it again for the scoped re-review. **One
-event covers both halves of the loop** — the first pass and the verification pass — which is
-exactly what `labeled` cannot do, since a re-review adds no label.
-
-**The consumer, and why it is not a GitHub Action.** Codex authenticates against a ChatGPT
-account. A hosted runner has no way to hold that credential, so the listener runs on the
-reviewer's own box: **`scripts/review-queue.sh`**. It reads the same state GitHub holds for the
-event — the open review request — with
-`gh search prs --review-requested=main-wolfpack --state=open`. **That poll is the event's
-transport, not a second trigger**; it costs nothing while the queue is empty, needs no inbound
-webhook, and survives the box being asleep, at the price of latency. Running the command by hand
-stays the break-glass path and is what `--pr` gives you.
-
-**What the script does, in order, before anything runs.** For each pull request in the queue it
-prints one classification line — `<repo>#<N> <kind> head=<sha7> reason=<…>` — and, for the two
-kinds that would launch something, the exact run folder and `codex exec` invocation it would use:
-
-| Kind | When | What it means |
-|---|---|---|
-| `full` | `main-wolfpack` has submitted no review, **or** its only review is an `APPROVE` pinned to a SHA that is no longer the head | a first pass, in a **new** run folder `.code-review-runs/<version>-<YYYYMMDD-HHMM>-<slug>` |
-| `verification` | exactly one submitted review, `CHANGES_REQUESTED`, and `needs-ai-review` still on | the scoped re-review, **in the first pass's own folder** — located by the SHA that pass pinned in its `manifest.md`; no new run id and no `mkdir` (#92) |
-| `done` | an `APPROVE` by `main-wolfpack` at the **current** head | the round is closed; nothing to run |
-| `cap` | **two or more** submitted reviews and no `APPROVE` at the head | hand to the Admin — see below |
-| `skip` | a `sop-fanout` pull request, a fork head, a draft, no trusted local clone, a clone on the wrong branch or carrying uncommitted work, a `CHANGES_REQUESTED` whose label has already been taken off, or a verification pass whose first-pass folder cannot be found | the reason is printed, and it is never silent |
-| `error` | a GitHub read failed | see below — nothing is classified from missing data, and the pass exits non-zero |
-
-**It fails loud, never open.** Every GitHub read is materialised and its exit status checked
-before anything is parsed, because the two failure modes are indistinguishable from success
-otherwise. **An unreadable review history is not "no reviews"** — swallowed, it classifies `full`,
-so a rate limit or an outage on a pull request that already had two reviews would start exactly
-the third round the cap exists to prevent. **An unreadable queue is not an empty queue** —
-swallowed, an unattended `--watch` loop reports itself healthy while nothing moves. Both now
-print the failure and exit non-zero. The same instinct governs the live launcher: a `full` pass
-creates its folder, and a **verification pass never creates anything** — if the first pass's
-`findings.json` or `claude-review-response.json` has gone between classification and launch, it
-refuses rather than handing the reviewer an empty directory and a prompt pointing at files that
-are not there.
-
-**The round cap is enforced at the trigger.** The stop condition allows one full pass and one
-verification pass. Two submitted reviews without an `APPROVE` at the head is `cap`, and the script
-refuses to start a third round — the cap becomes a property of the launcher instead of something
-trusted to a prompt. That is the single largest reason this event was chosen over the others: it
-names the pull request and the head SHA, so the count is knowable before a model is spent.
-
-**A `sop-fanout` pull request never reaches it twice over.** A fan-out carries neither the label
-nor a request ([the fan-out carve-out](#the-byte-identical-fan-out-carve-out)), so the event is
-never emitted for one; the script still skips it by label, because a trigger and a carve-out that
-agree only by construction are one refactor away from disagreeing.
-
-**The never-unattended lines it honours.** It never merges, never labels or unlabels — the
-`needs-ai-review` label comes off only on `main-wolfpack`'s own `APPROVE`, or by the Admin's
-written override — never posts a comment or a review, never starts a third round, never closes an
-issue, never touches `main`, and never bumps a version. **It launches nothing by default:** the
-default is a dry run, `--run` is opt-in, and leaving it running unattended — a `--watch` loop, a
-scheduled task, a hook — is the Admin's call, not the loop's.
-
-**Identity, fail closed.** The queue is read **as the human**. The script refuses to start, with
-exit code 2, if `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR` is set in its environment, or if
-`gh api user` is anything but `ryan-wolfpack`. It never sets or exports any of the three; the
-reviewer's credential is reached only inside Codex's `review` profile, which the script never
-opens. Naming all three matters — a guard that pattern-matched `GH_CONFIG_DIR` alone would miss
-the `GH_TOKEN` path entirely.
-
-**The commands.**
-
-```bash
-scripts/review-queue.sh                                       # dry run over the org queue
-scripts/review-queue.sh --repo wolfpackdata/wp-github-sop-public     # dry run, one repository
-scripts/review-queue.sh --pr wolfpackdata/wp-github-sop-public#112   # break-glass, one pull request
-scripts/review-queue.sh --run                                 # launch at most one review
-scripts/review-queue.sh --run --watch 900                     # re-read the queue every 15 minutes
-scripts/review-queue.sh --self-test                           # fixture-driven regression cases
-```
-
-It exits **0** when the pass classified everything it read, **1** on a usage error or a failed
-read or launch, and **2** when the identity guard refused.
-
-`--run` takes a lock under `~/.wolfpack/review-queue/` and holds it for the whole review, so a
-second review can never start while one is in flight; the review's output lands in
-`codex-exec.log` inside its own run folder. `--clone-root` (default `c:/wp`) says where the
-trusted clones live: the reviewer reads the diff from a local checkout because `gh pr diff`
-returns 403 for its credential, which is why a missing, mis-branched or dirty clone is a skip
-rather than a review of bytes nobody proposed.
 
 ### Who the reviewer posts as — one account, and the `[codex]` prefix
 
@@ -604,25 +503,6 @@ sweep:
    `assets/workflows-local/` at that revision and falls back to `assets/workflows/`, so it
    restores standalone copies at a revision from either side of #105.
 
-   **`<good-revision>` is per repo, and it is measured rather than assumed.** The right revision is
-   the one whose `assets/workflows*` bytes the target repo *actually carries* — established by
-   hashing it, never by reaching for the newest tag. Measured 2026-09-03 across the 35 non-source
-   repos, the live `.github/workflows/ai-review-gate.yml` is `assets/workflows` at **`v1.2.1` on 34
-   of them** and at **`v1.3.0` on `wolfpackdata/.github`** alone, which a later refresh moved on:
-
-   ```bash
-   # what the repo carries, LF-normalized, against a candidate revision
-   gh api -H "Accept: application/vnd.github.raw" \
-     "repos/wolfpackdata/<repo>/contents/.github/workflows/ai-review-gate.yml" | tr -d '\r' | sha1sum
-   git show <revision>:assets/workflows/ai-review-gate.yml | tr -d '\r' | sha1sum
-   ```
-
-   A single fleet-wide `--restore-local-copies v1.3.0` would therefore have left
-   `ai-review-gate.yml` **wrong on 34 repos** while reading like a clean restore. The dry run says
-   which it is, out loud: the right revision reports `SKIP … (identical)` — a zero-byte diff against
-   the live file — and the wrong one leaves that file in the changed set. So `--dry-run` first, per
-   repo, and read which of the two you got.
-
 **Undoing the stub design itself** — not a bad gate, but a decision to abandon carriers — is
 `--restore-local-copies <pre-#105 revision>` across the fleet, which puts every repo back on a
 full local copy. That is a fleet write and takes a fleet write's authorization.
@@ -707,27 +587,6 @@ machine-checkable:
 > **"Normalized" means line endings, and only line endings.** Not whitespace, not a trailing
 > newline, not "semantically the same YAML". The moment normalization starts forgiving a
 > difference a human made, the proof stops proving anything.
-
-**One source PR has to cover EVERY template the sweep copies.** Check (5) in
-[`scripts/retrofit-repo.sh`](../../scripts/retrofit-repo.sh) tests the source PR's **own diff**, not
-merely the bytes standing at its reviewed commit — so after any pull request that changes one
-template, the next fan-out's `--source-pr` must name a pull request whose reviewed diff touched
-**every** template that will be copied. When two pull requests split the set, neither one is a
-source any more: [#112](https://github.com/wolfpackdata/wp-github-sop-public/pull/112) reviewed all four
-workflow templates and [#123](https://github.com/wolfpackdata/wp-github-sop-public/pull/123) then
-re-reviewed only the two `ai-review-gate.yml` ones, which left #112 failing check (4) — its
-templates moved on after its review — and #123 failing check (5) — its review never read the two
-`fixed-on-develop.yml` templates. Every repo in the fleet came back `source=rejected fanout=N`.
-
-**The sanctioned way to re-establish one source is a header-only pull request** that touches every
-template in the set in a single diff — above the shared-body marker on a standalone copy, in the top
-comment block on a caller stub — and that takes the full AI-review stage and merges. It changes no
-behaviour: the functional YAML is byte-for-byte what it was, `scripts/check-workflow-parity.sh`
-stays green, and the `workflows-v1` tag does **not** move (the stubs only *call* the tag; what a
-sweep copies is the file under `assets/`). What it does change is provenance — it becomes the one
-pull request whose review covers the whole set, and the fan-out has a source again. Relaxing check
-(4) or check (5) is not the alternative: they are the byte-identity proof this carve-out rests on,
-and a carve-out that inherits a review of bytes nobody read is not a carve-out.
 
 **Three kinds of changed file, three proofs.** A whole-file hash is the right test for a literal
 copy and the wrong one for a rendered file or an appended line, so the proof states which case
@@ -1001,15 +860,6 @@ Every finding — inline comment, summary line, or filed issue — carries five 
 4. **A severity** (P0–P3).
 5. **A confidence**, and whether it was **verified by execution** or reasoned statically.
 
-> **Execution depends on the machine, not just the reviewer.** On Windows the Codex sandbox runs
-> as a separate account and reaches only **machine-scope** toolchains. A per-user Python, `uv`, or
-> Store `pwsh` does not resolve there, and the review silently degrades to static. The install rule
-> and its probe (`Verify-CodexSetup.ps1 -Envelope`) live in
-> [`wp-codex-init`](https://github.com/wolfpackdata/wp-codex-init-public) `docs/01-install-and-paths.md`.
-> How a run records a tool that won't resolve lives in
-> [`wp-codex-sop`](https://github.com/wolfpackdata/wp-codex-sop-public)
-> `skills/wp-independent-review/references/workspace.md`.
-
 > **A finding without a failure scenario is an opinion, and is not filed.** Mark it as an
 > opinion or drop it. Prefer **few high-signal findings** over exhaustive commentary — a noisy
 > reviewer is an ignorable one.
@@ -1018,12 +868,10 @@ Every finding — inline comment, summary line, or filed issue — carries five 
 
 Two things this topic deliberately does **not** do yet:
 
-- **CI-triggered review.** The trigger question is answered and the answer is *not* CI: the
-  consumer runs on the reviewer's box, because Codex authenticates against a ChatGPT account a
-  hosted runner cannot hold —
-  [the trigger](#the-trigger--review_requested-for-main-wolfpack-stop-7b-2026-09-04). What is
-  still out of scope is a review **launched unattended**: `scripts/review-queue.sh` defaults to a
-  dry run, and turning the automation on is the Admin's call, not the loop's.
+- **CI-triggered review.** Every review today is requested by a human or an agent running the
+  command above. What triggers a review automatically is for the Codex project
+  (`wolfpackdata/wp-codex-sop-public`) to decide —
+  [*task 10*](https://app.notion.com/p/3cac70e5c7b4813cb5e4c663fe6e8577).
 - **Gating on the findings themselves.** The required check gates on the **label**
   ([above](#what-blocks-a-merge)); nothing reads `findings.json` and refuses a merge on an open
   P0. Doing that means a job that can see the run folder — which is git-ignored and local — so

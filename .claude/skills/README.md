@@ -63,7 +63,7 @@ Claude Code enumerates skills at startup, so **restart the session** after linki
 **Editing them = editing the live skills.** Because the link points here, a change to a
 `SKILL.md` in this repo takes effect on the next session — there is no separate copy to sync.
 That is the point: it supersedes the earlier "personal for now, authored directly in
-`~/.claude/skills/`" decision in `docs/history/skills-graduation-plan.md`, which left the skills
+`~/.claude/skills/`" decision in `docs/sop/skills-graduation-plan.md`, which left the skills
 outside version control and drifting from the docs.
 
 When SOP docs change, check whether these need the same edit — the docs remain the source of

@@ -134,18 +134,15 @@ git show origin/develop:.github/ISSUE_TEMPLATE/bug.yml | sha256sum      # in .gi
 ### Existing repos still carry local copies
 
 All **36** repos in the org were retrofitted with local templates before the org repo existed,
-so today **none of them is actually inheriting**. **They stay that way.** Removing those copies
-would be a fleet write, and the Admin has ruled that it is not happening: *"no separate fan-out
-to remove the 34 repos' shadowing issue/PR templates"* (2026-09-03). So this section describes
-the mechanism that is **in place and proven**, serving **new** repos from here on — the existing
-fleet keeps the local copies it has, and `scripts/retrofit-repo.sh` deliberately leaves them
-alone.
+so today **none of them is actually inheriting**. Removing those copies is a fleet write and
+runs as a byte-identical fan-out through
+[`retrofit-all.sh`](../../scripts/retrofit-all.sh), not by hand and not repo by repo. Until that
+sweep lands, this section describes the mechanism that is **in place and proven**, serving
+**new** repos from here on — not the state of the existing fleet.
 
 **That state is measured, not remembered.** [`scripts/sop-audit.sh`](../../scripts/sop-audit.sh)'s
-**Templates** column reads `shadowing: <paths>` for every repo carrying local copies, `inherited`
-for one that is not, and `source` for the two repos whose copies *are* the canonical set
-(`wp-github-sop` and `.github`). Only `inherited` and `source` are **clean**, but under the ruling
-above `shadowing:` is **informational** and never drift — a reported fact about which way round
-each repo is, and still the guard that a repo which *is* inheriting cannot quietly reintroduce a
-local form without the column saying so
-([the weekly fleet audit](09-roles-and-permissions.md#the-weekly-fleet-audit--what-counts-as-drift)).
+**Templates** column reads `shadowing: <paths>` for every repo still carrying local copies,
+`inherited` once they are gone, and `source` for the two repos whose copies *are* the canonical
+set (`wp-github-sop` and `.github`). Only `inherited` and `source` are clean, so the column is
+both the sweep's progress meter and the guard against a local form being reintroduced later —
+which would silently override the org's forms again with nothing else reporting it.

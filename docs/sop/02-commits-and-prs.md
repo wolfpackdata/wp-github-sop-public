@@ -27,9 +27,7 @@ leaves it blank, use the area the commit actually touches.
 
 - PRs **squash-merge into `develop`**. (One squashed commit per PR keeps `develop`'s
   history one-line-per-change.)
-- Reference issues **plainly** in the PR body — `#N` or `Refs #N`. A reference is a
-  citation; which issue the PR *delivers* is its branch number or a `Delivers: #N` line
-  ([what a merged PR delivers](03-issues-and-labels.md#what-a-merged-pr-delivers)).
+- Reference issues **plainly** in the PR body — `#N` or `Refs #N`.
   **Never use closing keywords** (`Closes` / `Fixes` / `Resolves #N`); see
   [issue lifecycle](03-issues-and-labels.md) for why.
 - **The PR body carries six things**, in the order the
@@ -39,11 +37,7 @@ leaves it blank, use the area the commit actually touches.
   ([SOP cross-links](07-sop-cross-links.md#inherited-from-the-org--the-wolfpackdatagithub-repo)):
 
   1. **Summary** — what changed and why, in a sentence or two.
-  2. **Related issues** — nothing when the `prefix/N-slug` branch names exactly the issue
-     delivered; otherwise one `Delivers:` line listing **every** delivered issue, the branch's
-     own included (`Delivers: #N, #M` — it replaces the branch number, it does not add to it),
-     and plain refs (`Refs #N`) for anything it only cites;
-     never closing keywords ([what a merged PR delivers](03-issues-and-labels.md#what-a-merged-pr-delivers)).
+  2. **Related issues** — plain refs (`#N` / `Refs #N`), never closing keywords.
   3. **Risk tier** — `low`, or `risk-tiered → AI review required`; the tier list of record
      is [AI review](10-ai-review.md).
   4. **Acceptance criteria met** — the issue's acceptance criteria
@@ -153,7 +147,5 @@ Immediately after a PR merges into `develop`:
 
 - **Delete the branch.**
 - The **Maintainer who merged** adds the **`fixed-on-develop`** label to every issue the PR
-  [delivered](03-issues-and-labels.md#what-a-merged-pr-delivers) — its branch number, or its
-  `Delivers:` lines; a `Refs #N` labels nothing. Automated by
-  `.github/workflows/fixed-on-develop.yml` where it is installed, theirs to do by hand where it
-  is not (see [labels](03-issues-and-labels.md)).
+  addressed — automated by `.github/workflows/fixed-on-develop.yml` where it is installed,
+  theirs to do where it is not (see [labels](03-issues-and-labels.md)).

@@ -14,21 +14,13 @@ subfolder name. This pin is the per-repo anchor described in
 ## What this repo is
 
 A **workbench for authoring the Wolfpack GitHub SOP** — the standard operating procedure
-that governs git/GitHub work across all of Ry's repos. It is **documentation with a script
-surface, not an application**: there is no build and no runtime, but `scripts/` holds about
-6,600 lines of bash, four scripts carry `--self-test` (`sop-audit.sh`, `sop-drift.sh`,
-`docs-link-check.sh`, `review-queue.sh`), and `.github/workflows/script-self-tests.yml` runs
-three of them on every pull request (#133) — that is the CI gate this repo has.
-`scripts/docs-link-check.sh` is the local link check topic 07 has run before merging a PR that
-renames a heading or moves a file ([`R-07-011`](docs/sop/rules-index.md)).
+that governs git/GitHub work across all of Ry's repos. It is **documentation, not an
+application**: there is no build, no test suite, and no runtime to verify.
 
-- The SOP topic docs and the live runbooks live under [`docs/sop/`](docs/sop/);
-  [`docs/sop/rules-index.md`](docs/sop/rules-index.md) lists every normative statement, where
-  it lives, and what enforces it.
-- Records of what happened — round reports, dated runbook records, plans — live under
-  [`docs/history/`](docs/history/README.md); nothing there is binding.
-- The authoritative SOP text is `docs/sop/` in this repo; the user-level `~/.claude/CLAUDE.md`
-  carries only a thin pointer plus a compact load-bearing-essentials safety net.
+- The SOP topic docs live under [`docs/sop/`](docs/sop/).
+- The authoritative SOP text is currently the "GitHub SOP" section of the user-level
+  `~/.claude/CLAUDE.md`, being migrated here; as this repo matures it becomes the source
+  of truth (roadmap task 10).
 
 ## SOP cross-links
 
@@ -58,6 +50,12 @@ remote: - Changes must be made through a pull request.
 
 If you see that, you did not hit a misconfiguration — you hit this rule. Move the commits onto
 a branch and open a PR.
+
+> **This replaces the former "commit doc edits directly to `develop`" override** (removed
+> 2026-08-30, #31). That shortcut predated the rulesets and predated this repo authoring the SOP
+> that every other repo obeys. Anything you read elsewhere — an old commit message, a round
+> report, a smoke-test record — describing direct-to-`develop` work here is **history, not
+> instruction.**
 
 ### What varies is the *issue*, not the PR
 
@@ -101,12 +99,7 @@ The repo still keeps the rest of the SOP's **structure**:
 - **Version strings:** the **only** version string this project carries is in
   [`CHANGELOG.md`](CHANGELOG.md) — there is no package manifest or displayed app version.
   A version bump updates the changelog and tags the `develop` merge commit `vX.Y.Z`.
-- **Round reports:** `docs/history/reports/vX.Y.Z-report.md`, copied from
-  [`docs/sop/reports/TEMPLATE.md`](docs/sop/reports/TEMPLATE.md) (the template stays under
-  `docs/sop/`).
-- **Changelog archive:** [`CHANGELOG.md`](CHANGELOG.md) carries `[Unreleased]` and the releases
-  from v1.4.0 on; `[1.3.0]` and earlier live verbatim in
-  [`CHANGELOG-archive.md`](CHANGELOG-archive.md), with pointers both ways. A bump edits the
-  root file only.
+- **Round reports:** `docs/sop/reports/vX.Y.Z-*.md` (template established by roadmap
+  task 7).
 - **Dogfooding:** changes to this repo should exemplify the very rules the docs describe —
   when in doubt, do the thing the SOP says.

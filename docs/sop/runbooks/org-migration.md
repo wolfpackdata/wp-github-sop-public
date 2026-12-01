@@ -48,7 +48,7 @@ command's output is the one most likely to be misread:
 
 > **Both ruleset names on `repos/$OLD/<repo>/rulesets` is the expected state (b) — not drift.**
 > The per-repo rulesets were applied deliberately across all 32 repos on 2026-08-29 precisely
-> *because* org rulesets need Team ([v1.1.0 round report](../../history/reports/v1.1.0-report.md)). Seeing
+> *because* org rulesets need Team ([v1.1.0 round report](../reports/v1.1.0-report.md)). Seeing
 > them here means the interim protection is working. **What would be drift is the *org* check
 > returning names** — that means someone already migrated.
 
@@ -204,13 +204,6 @@ gh api "orgs/$ORG/rulesets" --jq 'map(.name)'              # expect ["sop-main",
 The script is idempotent — an existing `sop-main` / `sop-develop` is reconciled with `PUT`,
 not duplicated — so a re-run is safe. If it exits **3** with *"Upgrade to GitHub Team"*, step 1
 did not actually take: org rulesets are a Team feature, and the org is still on Free.
-
-The payload's gate check carries `do_not_enforce_on_create: true` (#156). Without it the org
-layer rejects the first push of every **brand-new** repo — it matches `main` and `develop`
-before the repo has a commit, and no workflow can have reported the check there — so the
-bootstrap runbook's scaffold push deadlocks
-([topic 09](../09-roles-and-permissions.md#why-do_not_enforce_on_create-is-true--the-first-push-of-a-new-repo)).
-Re-running the script is also how a ruleset that lost the flag is put back.
 
 ## 7. Delete the interim per-repo rulesets
 

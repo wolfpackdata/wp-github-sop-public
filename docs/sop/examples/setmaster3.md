@@ -35,9 +35,7 @@ and per the precedence rule the repo's own `CLAUDE.md` is authoritative for that
 
 ## Labeling
 
-- After a PR merges to `develop`, label every issue it delivered — the issue in its
-  `prefix/N-slug` branch, or the ones its `Delivers: #N` lines name; `Refs #N` labels nothing
-  ([definition](../03-issues-and-labels.md#what-a-merged-pr-delivers)):
+- After a PR merges to `develop`, label every issue it addressed:
 
   ```sh
   gh issue edit <N> -R wolfpackdata/private-repo --add-label fixed-on-develop

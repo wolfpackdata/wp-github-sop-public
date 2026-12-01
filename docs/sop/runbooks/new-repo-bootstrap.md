@@ -11,43 +11,19 @@ referenced below live in [`wolfpackdata/wp-github-sop-public`](https://github.co
 > REPO=owner/name        # e.g. wolfpackdata/blahpo
 > ```
 
-> **Know which protection state you are in before step 1** — it decides what step 9's push
-> is allowed to do. Check once, up front:
+> **Run the steps in this order — the scaffold lands *before* the rulesets go on (step 10).**
+> Steps 1–9 push straight to `main` and `develop`, which is legal for exactly one reason: the
+> rulesets that require a PR are not applied yet. Install them first and step 9's push is
+> rejected with `GH013: Changes must be made through a pull request` — the runbook would make
+> its own next step illegal. This is the **bootstrap exception**, and it is the same ordering
+> rule [Retrofitting existing repos](#retrofitting-existing-repos) states for repos that
+> already exist ("apply rulesets **after** the retrofit PR has merged"). It is a one-time
+> window at repo creation: from step 10 onward, every change goes branch → PR, forever.
 >
-> ```bash
-> gh api "orgs/<org>/rulesets" --jq 'map({name,enforcement})'   # state (c) when sop-main + sop-develop are `active`
-> ```
->
-> **State (c) — org rulesets active (the current state, since 2026-09-03).** `sop-main` and
-> `sop-develop` match `refs/heads/main` and `refs/heads/develop` on **every** org repo,
-> including one that has no commits yet — there is no moment before they apply. The scaffold
-> push in step 9 still goes straight to `main` and `develop`, and it is legal because the
-> rulesets' gate check carries **`do_not_enforce_on_create: true`** (#156): the push that
-> *creates* each permanent branch is exempt from the status check, the `pull_request` rule
-> does not apply to a branch creation, and from the very next push on both rules bite. That
-> is also why the scaffold must **ride the creating push** — step 2 no longer pushes empty
-> branches, because a second push to update a freshly created `develop` is rejected.
-> **Nothing to install in step 10** — confirm, and never disable an org ruleset to get the
-> first push through: that drops protection on every repo in the org for as long as it is off.
-> If step 9 is rejected with `Required status check "needs-ai-review must be clear" is
-> expected` on a **brand-new** repo, the flag has regressed to `false` (`scripts/sop-audit.sh`
-> reports `on_create=false`); reconcile the org rulesets with
-> `scripts/bootstrap-org-rulesets.sh --org <org>` — needs the `admin:org` scope — and push again.
->
-> **State (b) — per-repo rulesets, or (a) — none.** Nothing covers the new repo until *you*
-> apply something, so the ordering carries the exception: step 9 pushes straight to `main`
-> and `develop` because no ruleset is applied yet, and step 10 installs the pair afterwards.
-> Install them first with a payload from before #156 and step 9's push is rejected — the same
-> ordering rule [Retrofitting existing repos](#retrofitting-existing-repos) states for repos
-> that already exist ("apply rulesets **after** the retrofit PR has merged").
->
-> Either way this is the **bootstrap exception**: a one-time window at repo creation, and the
-> last direct push the repo ever gets. From then on every change goes branch → PR, forever.
-> A repo that **already has** `main` and `develop` — one you inherit, or one whose first push
-> already landed — is past the window regardless of state: land steps 5–8's files on a branch
-> and open a PR into `develop`. (An earlier version of this note gave that PR advice for a
-> brand-new repo under state (c) too; a PR needs a base branch, and `develop` is exactly what
-> did not exist yet — #156.)
+> If any ruleset already covers the repo — one you inherit that carries `sop-develop`, or a
+> brand-new repo once state (c) org rulesets are live — don't fight it: land steps 5–8's
+> files on a branch and open a PR into `develop` instead of pushing, then skip step 10 (or
+> re-run it, which is idempotent).
 
 ## 1. Create the repo (skip if it already exists)
 
@@ -56,31 +32,34 @@ gh repo create "$REPO" --private --clone
 cd "$(basename "$REPO")"
 ```
 
-For an existing local project, create it from the current directory instead — **without
-`--push`**: the push that creates the branches happens in step 9, carrying the scaffold, and
-under state (c) a second push to the branch it created would be rejected.
+For an existing local project, create it from the current directory instead:
 
 ```bash
-gh repo create "$REPO" --private --source=. --remote=origin
+gh repo create "$REPO" --private --source=. --remote=origin --push
 ```
 
-## 2. Establish `main` and `develop` — locally; do not push yet
+## 2. Establish `main` and `develop`
 
 ```bash
 # Ensure an initial commit exists on main.
 git rev-parse HEAD >/dev/null 2>&1 || { git commit --allow-empty -m "chore(setup): initial commit"; }
 git branch -M main
+git push -u origin main
 
-# Cut develop from main. Both branches are pushed in step 9, together with the scaffold.
+# Cut develop from main and push it.
 git switch -c develop
+git push -u origin develop
+
+# Integration happens on develop — make it the default branch so PRs target it.
+gh repo edit "$REPO" --default-branch develop
 ```
 
-**Both branches are pushed in step 9, together with the scaffold — not here.** The push that
-*creates* each permanent branch is the one push the rulesets let through (the note at the top);
-a second push to update the branch with the scaffold is an ordinary push to a protected branch
-and is rejected under state (c). So the scaffold has to ride the creating push: build it first
-(steps 5–8), push once (step 9), then set the default branch (also step 9 — it needs `develop`
-to exist on GitHub). Steps 3–4 need only the repository to exist, not its branches.
+> **The default branch is not cosmetic — set it now, at creation.** It is what PRs target by
+> default, and it is also the branch **Claude Code on web and mobile cuts every session's working
+> branch from**. A repo left defaulting to `main` starts each of those sessions behind the trunk
+> with nothing to say so — a real miss, on `wp-bql`, 2026-07-24. Under the **Lightweight** profile
+> `main` *is* the integration branch, so there it correctly stays the default
+> ([branch model](../01-branch-model.md#permanent-branches)).
 
 ## 3. Merge settings — squash by default, merge commits for releases
 
@@ -161,13 +140,11 @@ Or let the script decide, which is what it is for:
 `gh repo view --json visibility` and refuses to guess.
 
 - **`ai-review-gate.yml`** reports the `needs-ai-review must be clear` check.
-  **Both rulesets require that context** — from step 10 where you apply them yourself, from
-  before step 1 under state (c) — so the carrier has to be in the repo's first commit: a repo
-  that lacks the file has every `develop` PR block on a check that is expected and never reported
-  ([AI review](../10-ai-review.md)).
-- **`fixed-on-develop.yml`** labels the issues a merged PR
-  [delivers](../03-issues-and-labels.md#what-a-merged-pr-delivers) — its branch number, or its
-  `Delivers:` lines — which is what keeps topic 03's invariant from depending on memory.
+  **`sop-develop` requires that context in step 10**, so the carrier has to be in the repo
+  *first* — require it in a repo that lacks the file and every `develop` PR blocks on a check
+  that is expected and never reported ([AI review](../10-ai-review.md)).
+- **`fixed-on-develop.yml`** labels the issues a merged PR `Refs`, which is what keeps topic 03's
+  invariant from depending on memory ([issues & labels](../03-issues-and-labels.md)).
 
 The logic of both lives in one place — the reusable
 [`.github/workflows/ai-review-gate.yml`](../../../.github/workflows/ai-review-gate.yml) and
@@ -256,35 +233,20 @@ Same semantics as [`retrofit-repo.sh`](../../../scripts/retrofit-repo.sh) step 5
 bootstrapped by hand and one retrofitted by script end up with the identical line. Re-running
 it is free.
 
-## 9. Commit the scaffold and push both branches — the bootstrap exception
+## 9. Commit the scaffold and push it — before the rulesets
 
 ```bash
 git add CLAUDE.md CHANGELOG.md .github .gitignore
 [ -f .gitattributes ] && git add .gitattributes || true   # skipped in step 8? then so is this
 git commit -m "chore(setup): bootstrap repo to the Wolfpack GitHub SOP"
-
-# The creating push for each permanent branch — the only direct push the repo ever gets.
-git push -u origin main
-git push -u origin develop
-
-# Integration happens on develop — make it the default branch so PRs target it.
-gh repo edit "$REPO" --default-branch develop
+git push
 ```
 
-> **These two pushes are the bootstrap exception, and they are legal only here — because they
-> *create* the branches.** Under state (c) the org rulesets are already on and let the create
-> through (`do_not_enforce_on_create: true`, #156); under (a)/(b) nothing is applied yet (that
-> is step 10). Either way the window closes with this push: every subsequent change to this
-> repo, however small, goes branch → PR → squash-merge ([branch model](../01-branch-model.md)).
-> A `GH013` here on a brand-new repo that names the required status check means the org
-> rulesets have lost the flag — see the note at the top.
-
-> **The default branch is not cosmetic — set it now, at creation.** It is what PRs target by
-> default, and it is also the branch **Claude Code on web and mobile cuts every session's working
-> branch from**. A repo left defaulting to `main` starts each of those sessions behind the trunk
-> with nothing to say so — a real miss, on `wp-bql`, 2026-07-24. Under the **Lightweight** profile
-> `main` *is* the integration branch, so there it correctly stays the default
-> ([branch model](../01-branch-model.md#permanent-branches)).
+> **This direct push to `develop` is the bootstrap exception, and it is legal only here.** No
+> ruleset is installed yet — that is step 10, deliberately next and not earlier. Install
+> `sop-develop` first and this push is rejected (`GH013: Changes must be made through a pull
+> request`). After step 10 the window closes: every subsequent change to this repo, however
+> small, goes branch → PR → squash-merge ([branch model](../01-branch-model.md)).
 
 ## 10. Protection — confirm the rulesets apply; fall back to procedural only if they don't
 
@@ -297,9 +259,8 @@ gate check — `needs-ai-review must be clear` — which `bootstrap-org-rulesets
 ([the two rulesets](../09-roles-and-permissions.md#the-two-rulesets)). **Order is not optional:**
 the repo must already carry `.github/workflows/ai-review-gate.yml`, or every merge blocks on a
 check that is *expected and never reported* — **step 5 copies that workflow in and step 9 pushes
-it**, both before this step, which is exactly why rulesets come last where you apply them
-yourself. Under state (c) they are on from the start, and the same requirement is met the same
-way: the scaffold — workflow included — rides the creating push ([AI review](../10-ai-review.md)).
+it**, both before this step, which is exactly why rulesets come last
+([AI review](../10-ai-review.md)).
 Separately, a repo with a build or test surface runs **CI on PRs into `develop`**
 ([commits & PRs](../02-commits-and-prs.md)); that CI is a gate, not a *required check* — the
 AI-review gate is the only check either ruleset requires.
@@ -314,8 +275,8 @@ gh api "repos/$REPO/rulesets" --jq 'map(.name)'   # the two names => interim in 
 | State | What actually protects the branches | Do this |
 |---|---|---|
 | **(a) Free personal account** | Nothing enforceable — protection is **procedural**: the skills, `gh pr merge` discipline, and the review habit. | Apply no ruleset. Still commit `.github/CODEOWNERS` (step 5) so the Admin gate is documented before it is enforceable. |
-| **(b) Pro personal account, or an org repo before the org layer exists** | **Per-repo rulesets** — the same two rules, applied one repo at a time. | `scripts/bootstrap-org-rulesets.sh --repo "$REPO"` — idempotent; creates or reconciles `sop-main` and `sop-develop`. |
-| **(c) Org on GitHub Team** — *the current state, since 2026-09-03* | **Org rulesets** covering every repo (`repository_name: ~ALL`). | Nothing per repo; the org rulesets covered it from before step 1 — which is why step 9's creating push went through and a second one would not (#156). Confirm with the first command above (both `active`; `scripts/sop-audit.sh` shows no `on_create=false`), and delete any leftover per-repo interim rulesets — see [org migration](org-migration.md). |
+| **(b) Pro personal account** — *current state, measured 2026-08-28* | **Per-repo rulesets** — the same two rules, applied one repo at a time. | `scripts/bootstrap-org-rulesets.sh --repo "$REPO"` — idempotent; creates or reconciles `sop-main` and `sop-develop`. |
+| **(c) Org on GitHub Team** — *target state* | **Org rulesets** covering every repo (`repository_name: ~ALL`). | Nothing per repo; the org rulesets already cover it. Confirm with the first command above, and delete any leftover per-repo interim rulesets — see [org migration](org-migration.md). |
 
 The two rulesets are named `sop-main` and `sop-develop` so scripts can find them
 idempotently. `sop-main`: PR required, 1 Code Owner approval, stale reviews dismissed on
@@ -324,9 +285,8 @@ approvals, no force-push, no deletion, **squash only**. Their **exact JSON — o
 per-repo delta — lives once in [roles & permissions](../09-roles-and-permissions.md)**; this
 runbook deliberately doesn't duplicate it, and the script is the executable copy.
 
-**State (c) is the current state, so for a `wolfpackdata` repo there is nothing to apply here —
-confirm and move on.** The per-repo command below is what you run in state (b) — a repo outside
-the org, or an org whose layer does not exist yet — from a checkout of `wp-github-sop`:
+**State (b) is the current state, so this is the command you actually run** — from a
+checkout of `wp-github-sop`:
 
 ```bash
 scripts/bootstrap-org-rulesets.sh --repo "$REPO" --dry-run   # print both payloads; makes no API call
@@ -340,11 +300,8 @@ with no `develop` branch the `sop-develop` ruleset simply never matches: ruleset
 by name, and this step **never creates a branch**. In state (c) the same script runs once with
 `--org <org>`; see the [org-migration runbook](org-migration.md).
 
-> **Where you apply rulesets yourself, they come after the files, always.** That is why this
-> step sits below the scaffold push (step 9) rather than above it. (Under state (c) the org layer
-> is on before the repo exists; the create-time exemption, #156, is what makes that order
-> survivable, and it is why step 2 no longer pushes.) It is the same rule for a repo that
-> already exists:
+> **Rulesets come after the files, always.** That is why this step sits below the scaffold
+> push (step 9) rather than above it, and it is the same rule for a repo that already exists:
 > apply rulesets **after** the retrofit PR has merged, not before — `sop-main`'s code-owner
 > requirement would otherwise block a retrofit PR on a repo whose default branch is `main`. See
 > [Retrofitting existing repos](#retrofitting-existing-repos) below.
@@ -451,8 +408,7 @@ reaches every repo through the org team `ai-reviewers` at **triage**, deliberate
 
 ## Checklist
 
-In runbook order — the scaffold rides the push that creates the branches, and any ruleset you
-apply yourself comes after it:
+In runbook order — the scaffold is committed and pushed **before** protection is applied:
 
 - [ ] `main` and `develop` both pushed; **`develop` set as the GitHub default branch**
       (`gh repo edit "$REPO" --default-branch develop`) — web and mobile sessions cut their
@@ -477,11 +433,9 @@ apply yourself comes after it:
 - [ ] `.gitignore` ignores `.code-review-runs/` (created or appended by step 8's idempotent
       block, so step 9's `git add` has the path it names).
 - [ ] Scaffold committed with an area-scoped Conventional Commit
-      (`chore(setup): bootstrap repo to the Wolfpack GitHub SOP`) and **pushed as the push that
-      creates `main` and `develop`** — under state (c) the creating push is the one the
-      rulesets' create-time exemption lets through (#156); under (a)/(b) no ruleset is in force
-      yet. This is the bootstrap exception, and the last direct push the repo ever gets.
-- [ ] Protection state identified **before step 1** (the note at the top) and confirmed here —
-      (a) procedural / (b) per-repo rulesets / (c) org rulesets — and, where rulesets apply,
-      `sop-main` **and** `sop-develop` both listed by the step-10 check, **no org ruleset
-      disabled at any point**. **No legacy branch-protection API calls** anywhere (superseded; #7).
+      (`chore(setup): bootstrap repo to the Wolfpack GitHub SOP`) and **pushed — while no
+      ruleset is in force**. This is the bootstrap exception, and the last direct push the
+      repo ever gets.
+- [ ] **Then** protection state identified — (a) procedural / (b) per-repo rulesets / (c) org
+      rulesets — and, where rulesets apply, `sop-main` **and** `sop-develop` both listed by
+      the step-10 check. **No legacy branch-protection API calls** anywhere (superseded; #7).

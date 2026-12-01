@@ -163,17 +163,12 @@ fi
 ```
 
 **Commit ordering in a brand-new repo:** the scaffold — these three files and everything else
-the runbook's steps 5–8 create — is committed **before** `main` and `develop` are pushed, and it
-rides **the push that creates them** (runbook §2, then §9). That is the only direct push the
-repo ever gets: under the org rulesets (state (c), the current state) a branch *creation* is
-exempt from the gate check (`do_not_enforce_on_create: true`, #156) and the `pull_request`
-rule does not apply to one, while a second push to the same branch is an ordinary push to a
-protected branch and is rejected — so pushing an empty `main`/`develop` first and the scaffold
-afterwards deadlocks. Where rulesets are applied per repo instead, they go on after the push
-(§10). Use an area-scoped message, e.g. `chore(setup): bootstrap repo to the Wolfpack GitHub
-SOP`. In a repo whose branches **already exist** (the retroactive case below), branch and open
-a PR instead — never try to push straight to a protected branch, and never disable an org
-ruleset to get a push through.
+the runbook's steps 5–8 create — is committed and pushed **before** the `sop-main` /
+`sop-develop` rulesets are applied (runbook §9 then §10). That direct push is legal only
+because no ruleset is in force yet; once they are on, every change goes branch → PR. Use an
+area-scoped message, e.g. `chore(setup): bootstrap repo to the Wolfpack GitHub SOP`. In a
+repo whose rulesets are **already** installed (the retroactive case below), branch and open a
+PR instead — never try to push straight to a protected branch.
 
 ## Edge cases
 
@@ -196,8 +191,4 @@ a per-repo file *wins* over the global one where they conflict, a stale copy wou
 override the good one. (Codex also truncates instruction files past `project_doc_max_bytes`
 with no warning, so a fat `AGENTS.md` loses its tail silently.) Each file's unique value is
 the **repo pin** (canonical `owner/repo`) plus the repo-specific **"What this repo is"**
-section. The one allowed exception is **`## Secrets — 1Password`** (#188): a repo-wide
-operational rule kept as a few-line **pointer** to topic 09 § Secrets, not a copy, because
-it must reach sessions that never load the global file (mobile, cloud, other users, Codex).
-Keep it in both files for a Wolfpack repo; for a non-Wolfpack repo, step 3's remove-or-adapt
-question covers it too.
+section.

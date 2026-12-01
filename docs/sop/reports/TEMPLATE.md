@@ -27,7 +27,7 @@ One short paragraph: what this round delivered and why these issues were batched
 |---|---|---|---|---|
 | #N | … | `bug` | #PR | ✅ passed / ⏳ awaiting verification |
 
-> Every issue here is one a merged PR **delivered** ([topic 03](../03-issues-and-labels.md#what-a-merged-pr-delivers)) and carries `fixed-on-develop` (or is closed). The version marks **what was
+> Every issue here carries `fixed-on-develop` (or is closed). The version marks **what was
 > delivered**, not what the Reporter has verified.
 
 ## PRs merged
@@ -42,10 +42,6 @@ Per PR, the local suites run before merge and their outcome (these complement CI
 the repo has a build or test surface to run):
 
 - **#PR** — `<commands run>` → result.
-- **Runbooks exercised:** `<runbook>` walked end to end on the live configuration → result, or
-  "none touched". A round touching rulesets, org configuration, the bootstrap runbook or the
-  workflow templates names the throwaway-repo bootstrap here, probe deleted
-  ([release runbook](../runbooks/release.md), #156).
 
 ## Version bump
 

@@ -39,11 +39,6 @@ writes with ` [codex]`**; Claude's are unmarked. If the SOP link doesn't resolve
 Requester it's dead, then search the Notion teamspace for the *Wolfpack Notion SOP* page
 (Wolfpack Document Hub) to recover the current URL.
 
-## Secrets — 1Password
-A build or command that needs 1Password runs through **one signed-in PowerShell worker** per
-session draining a job queue — never a per-command `op signin`, never `op read`, never an
-echoed secret: see `docs/sop/09-roles-and-permissions.md` § Secrets in the SOP repo.
-
 ## What this repo is
 <REQUIRED — the same description as this repo's CLAUDE.md, word for word. Supplied by the
 user, never invented or left as a placeholder. One or two lines: what the app is, and

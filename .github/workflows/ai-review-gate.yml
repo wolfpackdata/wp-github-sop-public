@@ -1,55 +1,76 @@
 # The AI-review merge gate — THE ONE COPY OF THE LOGIC (#105).
 #
-# A REUSABLE workflow (`on: workflow_call`): it runs only when something calls it, and three do:
-#   1. `.github/workflows/ai-review-gate-source.yml` — this repo's own caller, by LOCAL path and
-#      deliberately NOT pinned to the tag, so the source repo always runs the version in the
-#      branch under test. That is what makes this the place a gate change is proven first.
-#   2. `assets/workflows/ai-review-gate.yml` — the caller STUB the 32 private repos carry, pinned
-#      `@workflows-v1`. Changing the gate for the fleet is one edit here plus moving that tag.
-#   3. `assets/workflows-local/ai-review-gate.yml` — a byte-identical STANDALONE copy, carried by
-#      the three PUBLIC repos (`setmaster`, `wp-website`, `wolfpackdata/.github`), which cannot
+# This file is a REUSABLE workflow (`on: workflow_call`). It runs only when something calls it,
+# and three things do:
+#
+#   1. `.github/workflows/ai-review-gate-source.yml` — this repository's own caller, by LOCAL
+#      path (`uses: ./.github/workflows/ai-review-gate.yml`). It is deliberately not pinned to
+#      the tag: the source repo always runs the version in the branch under test, which is what
+#      makes `wp-github-sop` the place a gate change is proven before the tag moves onto it.
+#   2. `assets/workflows/ai-review-gate.yml` — the caller STUB the 32 private repos carry,
+#      pinned `@workflows-v1`. Changing the gate for the fleet is now one edit here plus moving
+#      that tag; there is no sweep and there are no 32 review fan-outs.
+#   3. `assets/workflows-local/ai-review-gate.yml` — a byte-identical STANDALONE copy, carried
+#      by the three PUBLIC repos (`setmaster`, `wp-website`, `wolfpackdata/.github`). They cannot
 #      call this file at all: a public repository cannot resolve a reusable workflow in a private
-#      one, whatever the source's Actions access level (measured 2026-09-03). Recommendation J in
-#      docs/sop/10-ai-review.md — forced, not a preference.
+#      one, whatever the source's Actions access level — measured 2026-09-03, verbatim
+#      `Invalid workflow file … workflow was not found`. That is recommendation J in
+#      docs/sop/10-ai-review.md, and it is a forced exception, not a preference.
 #
 # TWO JOBS, ONE LABEL, AND ONLY ONE OF THEM GATES (#116).
 #   * `publish-gate-status` publishes the required check run. It is what BLOCKS.
 #   * `request-review` asks `main-wolfpack` for the review when the label lands. It is what
 #     ASSIGNS, and it can block nothing — a review request is not a check.
-# They share one trigger and one label and are otherwise independent: separate `if:` (gate
-# unconditional, request conditional), `concurrency:` group and token scope — because the failure
-# that matters is a request-side bug reaching the gate's verdict. See docs/sop/10-ai-review.md.
+# They share one trigger and one label and are otherwise independent: separate `if:`, separate
+# `concurrency:` group, separate token scope. Neither is allowed to write what the other writes,
+# because the failure that matters is a request-side bug reaching the gate's verdict. The reverse
+# split matters too: the gate is unconditional and the request is conditional, for reasons each
+# job states above itself. See "How to request one" in docs/sop/10-ai-review.md.
 #
 # THE PERMISSIONS ARE THE CALLER'S. A called workflow's `GITHUB_TOKEN` permissions can only be
 # DOWNGRADED by the callee, never escalated, so every caller above must declare the UNION the two
-# jobs need — `statuses: write` AND `pull-requests: write` — and each job then narrows it to its
-# own scope (see the note above `jobs:`). A stub omitting `statuses: write` produces a job that
-# cannot publish the required context at all: it never reports, failing closed for the wrong
-# reason. A stub omitting `pull-requests: write` produces a `request-review` that 403s by name
-# while the gate half keeps working. `checks: write` is NOT in the union any more (#122): the gate
-# publishes a commit status, not a check run, so granting it grants a scope nothing uses.
+# jobs need — `statuses: write` AND `pull-requests: write` — and then each job narrows it to
+# its own scope (see the note above `jobs:`). A stub that omits `statuses: write` produces a job
+# that cannot publish the required context at all: it never reports, which fails closed but for
+# the wrong reason. A stub that omits `pull-requests: write` — the shape every stub had before
+# #116 — produces a `request-review` that 403s; it says so by name rather than failing opaquely,
+# and the gate half keeps working meanwhile. `checks: write` is NOT in the union any more (#122):
+# the gate publishes a commit status, not a check run, and a stub still granting `checks: write`
+# is harmless but grants a scope nothing uses.
 #
-# WHY THE STUBS CAN GATE AT ALL. A called job's check context is COMPOSED (`gate /
-# publish-gate-status`) and can never equal the bare required context `needs-ai-review must be
-# clear`. It does not have to: since #97 the context is published by the step below rather than
-# being a job name, which is what makes the stub design possible and why #99 preceded any stub.
+# WHY THE STUBS CAN GATE AT ALL. A called job's check context is COMPOSED — `<caller job> /
+# <called job>`, e.g. `gate / publish-gate-status` — and can never equal the bare required
+# context `needs-ai-review must be clear`. It does not have to: since #97 the required context is
+# published by the step below rather than being a job name — as a Checks-API check run until
+# #122, and as a COMMIT STATUS since. Either way the context is a string in the step, which is
+# what makes the stub design possible, and it is why #99 had to land before any stub existed.
 #
-# `needs-ai-review` means the review stage is PENDING, and that is what this workflow reports: a
-# COMMIT STATUS with the context `needs-ai-review must be clear`, sitting **pending**
-# (`state: pending`) while the label is on the pull request and flipping to `state: success` when
-# the label comes off — and a pending required check disables the merge button precisely as well
-# as a failing one. The label is applied together with a review request to `main-wolfpack`, and
-# removed by `main-wolfpack` itself on an APPROVE verdict — never by the implementer; the Admin's
-# written override in the PR is the only other path. The review request is not a label and cannot
-# gate anything, which is why both are applied.
+# `needs-ai-review` means the review stage is PENDING, and that is exactly what this workflow
+# reports: it publishes a COMMIT STATUS with the context `needs-ai-review must be clear` that sits
+# **pending** (`state: pending`) while the label is on the pull request, and flips to
+# `state: success` when the label comes off. A pending required check disables the merge
+# button precisely as well as a failing one — and, unlike a failing one, it is true and it sends
+# no failure notification. The label is applied together with a review request to
+# `main-wolfpack`, and it is removed by `main-wolfpack` itself when it submits an APPROVE
+# verdict — never by the implementer; the Admin's written override in the PR is the only other
+# path (docs/sop/10-ai-review.md). The review request is not a label and cannot gate anything,
+# which is why both are applied.
 #
 # The check must still be marked required per repo, in that repo's `sop-develop` AND `sop-main`
 # rulesets (docs/sop/09-roles-and-permissions.md). Installing a caller reports; the ruleset is
 # what blocks, and the two halves are installed in that order, always.
 #
-# WHY NOT A FAILING JOB (#97): the gate used to BE a job named `needs-ai-review must be clear`
-# running `exit 1`, so "pending" could only be reported as "failed" — a lie, and ~201 failure-mail
-# threads in 14 days. The JOB now always concludes `success`; the CONTEXT carries the gate state.
+# WHY NOT A FAILING JOB — the defect this file was rewritten to fix (#97)
+# Until 2026-09-03 the gate was a job named `needs-ai-review must be clear` whose first step ran
+# `exit 1` while the label was on. The job name WAS the required context, so the only way to
+# report "pending" was to report "failed". Two costs: the run made a false statement about its
+# own outcome, and firing on every `opened` / `synchronize` / `labeled` event across the fleet it
+# produced roughly 201 "PR run failed: AI review gate" email threads in 14 days (measured
+# 2026-09-01), burying the genuine CI failures the same mailbox carries. Filtering the mail would
+# have hidden both. Publishing the state as a status of its own keeps every tooth and drops the
+# lie: the JOB always concludes `success`, and the published CONTEXT carries the gate state.
+# (#97 used a Checks-API check run for that; #122 replaced it with a commit status, for the reason
+# in point 7 below. The job-vs-context split is the part that has never changed.)
 #
 # THE SEVEN THINGS THAT ARE LOAD-BEARING HERE — change none of them casually
 #   1. The context string `needs-ai-review must be clear` is the required context in both
@@ -57,8 +78,8 @@
 #      (AI_GATE_CONTEXT) and docs/sop/09-roles-and-permissions.md. Renaming it silently
 #      un-requires the check in every repo already configured against the old name.
 #   2. The job is named something else (`publish-gate-status`) so that the job's own check run
-#      and the published context never compete for one name. Under a stub the job's own context
-#      is composed as `gate / publish-gate-status`, one more reason the two must differ.
+#      and the published context never compete for one name. Under a stub the job's own context is
+#      composed as `gate / publish-gate-status`, which is one more reason the two must differ.
 #   3. Pending is `state: pending` on the commit status. It is never `failure` or `error` — those
 #      are the false statements and the mail #97 removed — and never `success` while the label is
 #      on, which would open a required gate before the review ran. The check-run era's trap was
@@ -66,43 +87,58 @@
 #   4. The check is keyed to `github.event.pull_request.head.sha`, never `github.sha` — on a
 #      `pull_request` event `github.sha` is the ephemeral merge commit, and a check keyed to it
 #      never satisfies the ruleset, which evaluates the head SHA. Under a stub the `github`
-#      context is the CALLER's event, so the expression resolves as it always did.
+#      context is the CALLER's event, so this expression resolves exactly as it always did.
 #   5. The trigger list `[opened, reopened, synchronize, labeled, unlabeled]` is the load-bearing
 #      set: without `labeled` / `unlabeled` the check would only re-evaluate on a push, so
 #      removing the label would leave a stale pending check and the only way to open the gate
-#      would be an empty commit. That list now lives in the CALLERS.
-#   6. LAST-EVENT SAFETY is two mechanisms, and it takes both (PR99-001). Runs for one PR overlap
-#      routinely and GitHub guarantees no ordering, so two racing runs can land the OLDER event's
-#      verdict last — and that failure is not symmetric: the losing order publishes `success`
-#      while `needs-ai-review` is still on the PR, opening a required gate before the review ran.
-#      So (a) the `concurrency:` group — on the JOB, so it travels with the logic instead of being
+#      would be an empty commit — a guardrail whose release valve is a lie about the code. That
+#      list now lives in the CALLERS, which is the one thing the stub design moved out of here.
+#   6. LAST-EVENT SAFETY is two mechanisms, and it takes both (PR99-001). GitHub runs workflow
+#      runs concurrently with no ordering guarantee, and five triggers on one PR means they
+#      overlap routinely — `opened` and `labeled` arrive seconds apart on every review request.
+#      Two runs racing on one check run can land the OLDER event's verdict last, and that failure
+#      is not symmetric: the losing order publishes `success` while `needs-ai-review` is still on
+#      the PR, opening a required gate on a risk-tiered change before the review ran. So (a) the
+#      `concurrency:` group — now on the JOB, so it travels with the logic instead of being
 #      copied into 32 stubs — serializes every run for one PR, and (b) the step reads the PR's
-#      CURRENT labels at mutation time rather than trusting the event payload. Either alone leaves
-#      a hole — a stale verdict, or a read-then-write window; together, the last write always
-#      agrees with the label the PR actually carries.
-#   7. THE REQUIRED CONTEXT IS A COMMIT STATUS, NOT A CHECK RUN (#122) — a measurement, not a
-#      taste. GitHub binds an API-created check run to the app's EXISTING check suite for that
-#      head SHA (measured on PR #123: run 2 POSTed a brand-new check run and GitHub filed it
-#      under run 1's suite), and it resolves a required context against the newest run OF THE
-#      WORKFLOW THAT PRODUCES IT — so from the second event onward the gate published nothing the
-#      ruleset could see; it read `expected`. Only Actions' OWN job check runs land in their run's
-#      suite (#98 is the control). A COMMIT STATUS has no suite: statuses resolve per (commit,
-#      context), newest wins, whichever run wrote it. The step asserts that the status IT wrote
-#      is the newest one, and fails loud otherwise.
+#      CURRENT labels at mutation time rather than trusting the event payload, which is a
+#      snapshot of a moment that may already have passed. Serializing alone would still let a
+#      queued run write a stale verdict; reading live alone would still leave a read-then-write
+#      window. Together, the last write always agrees with the label the PR actually carries.
+#   7. THE REQUIRED CONTEXT IS A COMMIT STATUS, NOT A CHECK RUN (#122), and that is a
+#      measurement rather than a taste. A check run belongs to a CHECK SUITE and the Checks API
+#      gives the caller no say in which one: GitHub binds an API-created check run to the app's
+#      EXISTING suite for that head SHA. Measured on PR #123 of this repository — workflow run 2
+#      POSTed a brand-new check run and GitHub filed it under run 1's suite, not its own. GitHub
+#      resolves a required context against the newest run OF THE WORKFLOW THAT PRODUCES IT, so
+#      from the second event onward the gate published nothing the ruleset could see: it read
+#      `expected`, and #99, #107, #103, #111 and #112 merged only through the OrganizationAdmin
+#      bypass. Neither PATCHing one run nor POSTing a fresh one per run can fix that — only
+#      Actions' OWN job check runs land in their run's suite, which is why the pre-#97 job-name
+#      gate satisfied the ruleset (#98 is the control). A COMMIT STATUS has no suite: statuses
+#      resolve per (commit, context), newest wins, whichever run wrote it. The step asserts that
+#      the status IT wrote is the newest one, and fails loud otherwise.
 #
-# WHERE IT DOES NOT FIRE — the fork-PR gap, and why it is correct. GitHub hands the
-# `pull_request` event a read-only token for a fork PR no matter what the `permissions:` block
-# says, and **the reusable form does not improve this one bit** — the token is issued against the
-# caller's event and passed down as issued. The status therefore cannot be published, the required
-# context is `expected and never reported`, and every merge on that PR is blocked. That is
-# FAIL-CLOSED and correct; the fix is to push the branch to the repository itself and open the
-# pull request from there, and the step below says so in the run log rather than letting an opaque
-# 403 stand. (`pull_request_target` would carry write permission and is a well-known footgun. The
-# same gap applies to fixed-on-develop.yml.) See docs/sop/10-ai-review.md.
+# WHERE IT DOES NOT FIRE — the fork-PR gap, and why it is correct
+# GitHub hands the `pull_request` event a read-only token for a pull request from a fork, no
+# matter what the `permissions:` block says — and **the reusable form does not improve this one
+# bit.** The token is issued against the caller's event and passed down exactly as issued, so a
+# stub inherits the same read-only token. The status therefore cannot be published, the
+# required context is `expected and never reported`, and every merge on that PR is blocked. That
+# is FAIL-CLOSED and correct — a fork PR must not be able to open the gate by construction — but
+# it is a wall, not a workflow: the fix is to push the branch to the repository itself and open
+# the pull request from there. The step below detects the fork case and says so in the run log
+# rather than letting an opaque 403 stand. (`pull_request_target` would carry write permission
+# and is a well-known footgun; not worth it for a fleet with no fork traffic. The same gap and
+# the same reasoning apply to fixed-on-develop.yml.) Documented in docs/sop/10-ai-review.md.
 #
-# It gates on the LABEL, not the findings: nothing here reads findings.json, which lives in a
-# git-ignored run folder on someone's machine. The severity judgement stays with the roles, which
-# makes the stage impossible to skip silently — and is why this is not a model hook.
+# It gates on the LABEL, not on the findings: nothing here reads findings.json, which lives in
+# a git-ignored run folder on someone's machine. The severity judgement stays with the roles;
+# this makes the stage impossible to skip silently.
+#
+# Why not a model hook: a hook runs on the developer's machine, binds one model at a time, and
+# is trusted by the very process it is meant to constrain — it can advise an agent and cannot
+# gate a merge button. Put the enforcement where the effect lands. See docs/sop/10-ai-review.md.
 
 name: AI review gate (reusable)
 

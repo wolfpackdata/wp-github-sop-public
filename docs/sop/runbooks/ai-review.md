@@ -192,17 +192,15 @@ gh pr comment <N> -R "$REPO" --body "Admin override: <reason>"
 ```bash
 gh pr view <N> -R "$REPO" --json labels -q '.labels[].name'  # confirm: no needs-ai-review
 gh pr merge -R "$REPO" <N> --squash --delete-branch
-gh issue edit <M> -R "$REPO" --add-label fixed-on-develop    # every issue the PR delivered
+gh issue edit <M> -R "$REPO" --add-label fixed-on-develop    # every issue the PR addressed
 ```
 
 - **The implementer never removes `needs-ai-review`.** The label means *pending*, and taking it
   off is the reviewer's act of saying the stage passed. If the reviewer posted with no open
   P0/P1 but left the label on, the stage is incomplete — re-run the invocation rather than
   clearing it yourself. The Admin's written override is the only other way it comes off.
-- The rest of the merge is unchanged: squash, delete the branch, label the issues the PR
-  [delivered](../03-issues-and-labels.md#what-a-merged-pr-delivers) — its branch number, or
-  its `Delivers:` lines; a `Refs #N` labels nothing. `fixed-on-develop.yml` does this where it
-  is installed; label by hand where it is not ([fix-round runbook](fix-round.md)).
+- The rest of the merge is unchanged: squash, delete the branch, label the issues
+  ([fix-round runbook](fix-round.md)).
 
 ---
 

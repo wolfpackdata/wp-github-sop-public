@@ -10,34 +10,15 @@ defined in [roles & permissions](../09-roles-and-permissions.md).
 > **does not** need to land on an `x.y.0`; if `develop` is at `v3.0.4` when the Admin signs
 > off, `v3.0.4` is the release.
 
-## 1. Gate — exercise what changed, the Admin signs off, then the AI review, then the Admin approves
+## 1. Gate — the Admin signs off, then the AI review, then the Admin approves
 
-Releasing is **never automatic.** Four gates apply, **in this order**, all before `main` is
+Releasing is **never automatic.** Three gates apply, **in this order**, all before `main` is
 merged:
 
-1. **Exercise what the round changed.** Before anyone signs off, every runbook and script the
-   release range touched is **walked end to end on the live configuration** — not re-read, not
-   inferred from its PRs. A round that changes what applies to a repository *before or at
-   creation* — rulesets, org configuration, the [new-repo bootstrap](new-repo-bootstrap.md),
-   the workflow templates — **must** include a **throwaway-repo bootstrap**: create a private
-   probe in the org, walk the bootstrap runbook top to bottom with the org rulesets left
-   `active`, open a no-op PR into its `develop` and see the gate report, then delete the probe.
-   The round report's *Runbooks exercised* line records what was walked (or "none touched").
-
-   > **Why this gate exists (#156).** v1.4.0 shipped a deadlock: under the org rulesets a
-   > brand-new repo could not be bootstrapped at all. The three PRs behind it (#55, #58, #107)
-   > were each correct; the defect lived in their combination once the payload moved to org
-   > level, and every per-PR review was pinned to one diff. The migration's acceptance tests all
-   > ran on an *existing* repo and proved only that protection blocks things — the positive path,
-   > "the org can still create a repo", was never exercised. Three reviews listed "no disposable
-   > repo was created" under *not covered*; nobody owned closing that gap, and the fresh-repo
-   > test was skipped at release. A declared gap is only useful if the release gate makes someone
-   > close it — this line is that gate.
-
-2. **The Admin's sign-off** after verifying the accumulated fix rounds against real data (the
+1. **The Admin's sign-off** after verifying the accumulated fix rounds against real data (the
    `fixed-on-develop` verification queue). Releasing is an **Admin-only** action, and this
    is what authorizes opening the release PR at all.
-3. **The AI review of the release PR.** Unlike `develop` merges (which are self-merged), a
+2. **The AI review of the release PR.** Unlike `develop` merges (which are self-merged), a
    merge into `main` gets an external review **before** it merges — and the **AI Reviewer**
    (Codex, posting as its own account `main-wolfpack`) **is that external review** ([AI review](../10-ai-review.md); step by step in the
    [AI-review runbook](ai-review.md)). It is required on **every** release PR, with no risk
@@ -45,16 +26,7 @@ merged:
    as an issue or accepted in the PR with a reason ([AI review](../10-ai-review.md)). The
    implementer fixes the P0/P1s, or the Admin overrides with a stated reason written in the
    PR.
-
-   **The per-PR reviews are not a substitute, and the merge waits for the verdict.** Every
-   `develop` review is pinned to one PR's diff by design; a defect that emerges from the
-   combination of correct diffs has no diff to review, and only the release review sees the
-   whole `main...develop` range as one change. v1.4.0 was merged **before** its release review
-   was submitted (#148, recorded as an accepted deviation), and that late review's own findings
-   included the audit's omission of the very ruleset field #156 turned on. Treating the per-PR
-   reviews as sufficient is exactly how a cross-PR defect ships. A release merged ahead of its
-   review takes the Admin's written override in the PR, never silence.
-4. **The Admin's approval.** The review never substitutes for it: `.github/CODEOWNERS` plus
+3. **The Admin's approval.** The review never substitutes for it: `.github/CODEOWNERS` plus
    the `main` ruleset require a **Code Owner's** approval, and `main-wolfpack` is deliberately
    not a Code Owner. **Two accounts appear in the timeline, in this order** — the reviewer's
    submitted `APPROVE` (the stage verdict) and then the Admin's approval (the one the ruleset
@@ -199,17 +171,11 @@ The `fixed-on-develop` label may remain on the closed issues. See
 
 ## Checklist
 
-- [ ] Every runbook and script the release range touched **walked end to end on the live
-      configuration**; a round touching rulesets, org configuration, the bootstrap runbook or the
-      workflow templates included a **throwaway-repo bootstrap** with the org rulesets `active`,
-      probe deleted; the round report's *Runbooks exercised* line filled in (#156).
 - [ ] The **Admin** has signed off (verified against real data).
 - [ ] Release PR labeled `needs-ai-review` **and review requested from `main-wolfpack`**; the
       **AI Reviewer's** review submitted with a verdict before merge, and it **passed** — no open P0/P1 and every P2 filed or accepted with a
       reason, or an Admin override with its reason written in the PR
       ([AI review](../10-ai-review.md)).
-- [ ] The release PR **not merged ahead of the review's verdict** — the per-PR reviews are not a
-      substitute for the whole-release review (#148).
 - [ ] `claude-review-response.json` written in the run folder and the dispositions posted as
       a PR comment; the run folder retained per
       [code-review retention](../08-code-review-retention.md).
