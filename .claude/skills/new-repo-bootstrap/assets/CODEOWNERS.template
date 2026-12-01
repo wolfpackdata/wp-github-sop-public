@@ -1,0 +1,25 @@
+# CODEOWNERS — the Admin gate for `main`
+#
+# Canonical copy for every Wolfpack repo, placed at `.github/CODEOWNERS` at bootstrap (see
+# docs/sop/runbooks/new-repo-bootstrap.md in wolfpackdata/wp-github-sop-public).
+#
+# The `sop-main` ruleset requires one approving review FROM A CODE OWNER before anything
+# merges into `main`. This file names exactly one owner — the Admin — so no other approval
+# can satisfy that gate. Full rule: docs/sop/09-roles-and-permissions.md.
+#
+# NEVER list an agent account or the `ai-reviewers` team here. The AI Reviewer has a real
+# account (`main-wolfpack`), so the entry could be written — which is exactly why this is a
+# stated rule. It reviews; if it were a code owner its automated approval would open `main`,
+# which is precisely what the gate exists to prevent.
+#
+# Commit this file even where nothing enforces it yet (a Free personal account, protection
+# state (a)) — it costs nothing and is already correct the moment a ruleset arrives.
+#
+# Add a second human code owner only when one actually joins — that is also what retires the
+# single-human bypass caveat documented in topic 09.
+#
+# `<admin>` is the Admin's GitHub USERNAME (`ryan-wolfpack` for Wolfpack repos) — never the
+# organization. CODEOWNERS cannot name an org: GitHub reports `@wolfpackdata` as an unknown
+# owner, and the `main` gate then has no one who can satisfy it.
+
+* @<admin>

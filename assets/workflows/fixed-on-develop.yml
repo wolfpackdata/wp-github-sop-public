@@ -1,0 +1,52 @@
+# The `fixed-on-develop` labeling workflow — CALLER STUB. Canonical template (#105).
+#
+# Copy to `.github/workflows/fixed-on-develop.yml` in a repo; `scripts/retrofit-repo.sh` installs
+# it fleet-wide, byte-for-byte, and `scripts/sop-audit.sh` reports the repo's mode as `stub`.
+# Nothing has to be marked required in a ruleset: unlike the AI-review gate, this workflow does
+# work rather than reporting a verdict.
+#
+# ALL OF THE LOGIC LIVES IN ONE PLACE:
+# `wolfpackdata/wp-github-sop-public/.github/workflows/fixed-on-develop.yml`. Read that file for what
+# counts as a reference, why closing keywords are never matched, and why the job warns rather
+# than failing when an issue cannot be labeled.
+#
+# THE THREE THINGS YOU MUST NOT LOSE, and why they are here rather than there:
+#
+#   * `types: [closed]` — the only post-merge event there is. A PR closed without merging is
+#     filtered out by the reusable job's own `if:` guard, not here.
+#   * `branches: [develop]` — the CALLER owns the base-branch filter. The label means "merged to
+#     develop, awaiting verification", and a release merge into `main` must not re-label
+#     anything. In a Lightweight (`main`-only) repo this stub therefore never fires at all: that
+#     is the documented, correct outcome (docs/sop/03-issues-and-labels.md), not a bug.
+#   * `issues: write` — covers both halves of the job, adding a label to an issue and creating
+#     the label itself, since labels live under the Issues API. A called workflow's
+#     `GITHUB_TOKEN` permissions can only be DOWNGRADED by the callee, never escalated, so a stub
+#     that omits this produces a job that finds the references and cannot apply the label.
+#
+# THE REF IS A TAG, ON PURPOSE — `@workflows-v1`, never `@develop` and never a branch. Moved by
+# the Admin alone, after the change is proven on `wp-github-sop` itself, and protected by the
+# `sop-workflow-tags` ruleset. Ref policy, rollout and rollback: docs/sop/10-ai-review.md.
+#
+# THE THREE PUBLIC REPOS DO NOT GET THIS FILE — they cannot resolve a reusable workflow in a
+# private repository, so they carry a standalone copy from `assets/workflows-local/` instead
+# (recommendation J, docs/sop/10-ai-review.md).
+#
+# FAN-OUT PROVENANCE — a sweep that copies this file inherits the review of the pull request named
+# by `--source-pr`, and `scripts/retrofit-repo.sh` accepts that pull request only when its OWN
+# reviewed diff touched this path, so when a change splits the four workflow templates across two
+# pull requests the next fan-out needs one pull request — a header-only edit is enough — whose diff
+# touched every template it will copy (docs/sop/10-ai-review.md, "The evidence the PR must carry").
+
+name: fixed-on-develop
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [develop]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    uses: wolfpackdata/wp-github-sop-public/.github/workflows/fixed-on-develop.yml@workflows-v1

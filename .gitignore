@@ -1,0 +1,14 @@
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.vscode/
+.idea/
+
+# Local Claude Code settings (project-shared settings.json is tracked; local overrides are not)
+.claude/settings.local.json
+
+# AI-review evidence packs (see docs/sop/10-ai-review.md and 08-code-review-retention.md)
+.code-review-runs/

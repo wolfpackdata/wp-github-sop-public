@@ -1,0 +1,78 @@
+# sop-invariant-accepted.txt — the long-lived references the fleet audit ACCEPTS.
+#
+# Until 2026-10-22, `scripts/sop-audit.sh`'s Invariant column reported `gap: #N` for an issue that
+# a recent merged pull request wrote `Refs #N` about and that was still open and still unlabelled.
+# `Refs #N` is a plain cross-reference, not a claim that the pull request fixed #N — the SOP bans
+# closing keywords precisely so it stays one — so a merged pull request that CITED, DEFERRED or
+# FILED an issue read exactly like one that fixed it. Twelve such rows held the fleet's drift issue open;
+# #137 measured them one by one and the Admin ruled:
+#
+#     "option 4, accept and annotate."
+#         — Ry, 2026-09-04 1:35 PM PT
+#
+# 2026-10-22 — THIS LIST IS NOW THE RECORD OF THE PAST (#197; the Admin's ruling on #142). The
+# audit and `fixed-on-develop.yml` no longer read `Refs #N` at all: `Refs` is a citation and
+# labels nothing. Both key on what a merged pull request DELIVERS — its `Delivers: #N` lines when
+# it carries any, else its head branch's number under `prefix/N-slug` (docs/sop/03-issues-and-
+# labels.md, "What a merged PR delivers"). The ruling dates from 2026-10-22, so the
+# entries below record references made before it. Entries the narrower parser no longer matches
+# surface as STALE in the drift run and are pruned when seen: this list is expected to shrink,
+# and a new entry should now be rare — it would mean a PR DELIVERED an issue that is
+# nonetheless, deliberately, never going to be labelled or closed.
+#
+# ACCEPT AND ANNOTATE, NOT SUPPRESS. An entry below moves its row out of the drift tally and into
+# the drift issue's "Known long-lived references (accepted, #137)" heading. It is still listed,
+# still attributed to its repository, and still visible every run. Nothing here is hidden; what
+# changes is only whether the row can hold the fleet's one issue open.
+#
+# THIS IS A LIST, NOT A HEURISTIC. Option 3 of #137 — infer acceptance from an issue's labels or
+# the wording of its body — was deliberately not chosen. The audit's whole value is that every
+# cell is a measurement, and a decision somebody made and signed is a measurement; a guess about
+# prose is not. An issue that is NOT named here is drift, exactly as before, which is what keeps
+# the 2026-08-31 failure this column exists to catch — a real fix merged, the issue left open and
+# unlabelled — catchable.
+#
+# FORMAT — one entry per line, and the parser is strict on purpose:
+#
+#     owner/repo #N — why this reference is not a fix — YYYY-MM-DD
+#
+# Three fields separated by a SPACE-EM DASH-SPACE (` — `, U+2014). A line that does not parse is
+# a hard error in `scripts/sop-drift.sh`, never a silently ignored entry: a typo that turned an
+# accepted row back into drift would be noticed, but a typo that silently accepted nothing would
+# not. Lines whose first non-space character is `#` are comments; blank lines are ignored.
+#
+# THE LIST IS MEASURED TOO. An entry the current audit no longer matches — because the issue was
+# closed, or labelled `fixed-on-develop`, or because the pull request that referenced it has
+# rolled out of the 30-PR window the column looks back over — is reported in the drift issue, and
+# named on the run's stderr, as a STALE ENTRY, informational. Remove stale entries when you see
+# them; the list is meant to shrink.
+#
+# But STALE is only ever said about a repository the run actually measured. An entry whose
+# repository is missing from that run's table, or whose Invariant cell read `?`, is reported as
+# NOT CHECKED THIS RUN instead — never stale. Deleting an entry because a read failed would turn
+# the reference it protects into drift on the next run that succeeds.
+#
+# ADDING AN ENTRY IS A DECISION, so it lands the way decisions land here: a pull request, with the
+# reason written in the third field and the evidence in the pull request body. `docs/sop/09-roles-
+# and-permissions.md`, "The weekly fleet audit — what counts as drift", is the rule this file
+# serves.
+
+# --- pdpd-alpha: six issues named by PR #128, a docs-only ADR sweep (evidence: #137) -----------
+# Its own body: "Two open blockers, recorded rather than papered over. Neither is resolved here",
+# and "Docs-only change — no source, tests, or config touched."
+wolfpackdata/pdpd-alpha #121 — PR #128 (docs-only ADR sweep) cites it; billing through Shopify's native API is unbuilt — 2026-09-04
+wolfpackdata/pdpd-alpha #123 — PR #128 names it as one of two open blockers it recorded rather than resolved — 2026-09-04
+wolfpackdata/pdpd-alpha #124 — PR #128 names it as the second open blocker; the token hand-off is unspecified and unbuilt — 2026-09-04
+wolfpackdata/pdpd-alpha #125 — PR #128 (docs-only ADR sweep) cites it; the backend surface it describes is unbuilt — 2026-09-04
+wolfpackdata/pdpd-alpha #126 — PR #128 (docs-only ADR sweep) cites it; the onboarding hand-off is unbuilt — 2026-09-04
+wolfpackdata/pdpd-alpha #127 — PR #128 (docs-only ADR sweep) cites it; the app/uninstalled revoke is unbuilt — 2026-09-04
+
+# --- wp-bql: one deferral (evidence: #137) -----------------------------------------------------
+wolfpackdata/wp-bql #30 — PR #31 records the decision NOT to build it: "Archive is deliberately out … Tracked as a future enhancement in #30" — 2026-09-04
+
+# --- private-repo: five accepted risks that shipped, and the PRs that filed them (evidence: #137) -
+wolfpackdata/private-repo #190 — PR #276 records the DECISION (Option B, formal risk acceptance); the acceptance document is still to be written — 2026-09-04
+wolfpackdata/private-repo #245 — PR #249 FILED it ("the #232 split into #245, #246"); PR #273 lists it among five accepted risks that shipped — 2026-09-04
+wolfpackdata/private-repo #246 — PR #249 FILED it ("the #232 split into #245, #246"); PR #273 lists it among five accepted risks that shipped — 2026-09-04
+wolfpackdata/private-repo #260 — PR #261 FILED it ("the two P2s filed as #260"); PR #273 lists it among five accepted risks that shipped — 2026-09-04
+wolfpackdata/private-repo #263 — PR #273: "it is fixed in this artifact by where it was generated, not in the generator — so #263 stays open" — 2026-09-04
