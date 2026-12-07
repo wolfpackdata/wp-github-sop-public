@@ -266,9 +266,28 @@ jobs:
           # is the one this run just wrote is what proves the gate's verdict is the one that counts
           # — the assertion the check-run design could not make, and whose absence let five merges
           # through on an admin bypass. `/commits/<sha>/statuses` is newest-first.
-          NEWEST="$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses?per_page=100" \
-            --jq "[.[] | select(.context == \"$CONTEXT\")] | first // empty")"
-          NEWEST_ID="$(printf '%s' "$NEWEST" | jq -r '.id // empty')"
+          #
+          # THE LISTING LAGS THE WRITE (#202). Straight after the POST, the listing can omit this
+          # run's status or still rank an older one first, though the write landed and is the
+          # newest. Measured on spheres-of-influence#3 and #7: three false "Do not merge" failures
+          # on clear PRs, each one gone from a later read of the same SHA. So read with a bounded
+          # backoff (2+4+8+16 s, ~30 s) and stop as soon as the answer is final:
+          #   * the newest is this run's status      -> proceed to the assertions below;
+          #   * the newest id is HIGHER than ours    -> a later run really did write after this
+          #     one (status ids only grow); retrying cannot change that, so assert at once.
+          # Anything else (ours absent, or an older id still ranked first) is lag: wait and re-read.
+          # If the bound runs out the job still fails closed, with a message that says lag.
+          NEWEST=''
+          NEWEST_ID=''
+          for DELAY in 0 2 4 8 16; do
+            sleep "$DELAY"
+            NEWEST="$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses?per_page=100" \
+              --jq "[.[] | select(.context == \"$CONTEXT\")] | first // empty")"
+            NEWEST_ID="$(printf '%s' "$NEWEST" | jq -r '.id // empty')"
+            if [ "$NEWEST_ID" = "$STATUS_ID" ]; then break; fi
+            if [ -n "$NEWEST_ID" ] && [ "$NEWEST_ID" -gt "$STATUS_ID" ]; then break; fi
+            echo "read-back: newest for '$CONTEXT' is ${NEWEST_ID:-<none>}, this run wrote $STATUS_ID - listing not caught up yet"
+          done
           NEWEST_STATE="$(printf '%s' "$NEWEST" | jq -r '.state // empty')"
           COMBINED="$(gh api "repos/$REPO/commits/$HEAD_SHA/status" --jq '.state // empty')"
 
@@ -302,6 +321,11 @@ jobs:
           # THE ASSERTION NOBODY HAD (#122). If the status this run wrote is not the newest one for
           # the context, the ruleset is reading somebody else's verdict and this gate is not the
           # gate. Fail loud rather than leave a green-looking pull request behind a stale answer.
+          if [ "$NEWEST_ID" != "$STATUS_ID" ] && { [ -z "$NEWEST_ID" ] || [ "$NEWEST_ID" -lt "$STATUS_ID" ]; }; then
+            echo "::error title=The gate status was not visible within ~30 s::This run wrote status $STATUS_ID, but after ~30 s of re-reading, the newest status for '$CONTEXT' on $HEAD_SHA is still ${NEWEST_ID:-<none>} (state ${NEWEST_STATE:-<none>}) - an OLDER id or none, so no later run superseded it. The likely cause is GitHub's status listing lagging the write (#202), not a competing run. Failing closed: re-run this job, and if it repeats, read GET repos/$REPO/commits/$HEAD_SHA/statuses before merging. See docs/sop/10-ai-review.md."
+            exit 1
+          fi
+
           if [ "$NEWEST_ID" != "$STATUS_ID" ]; then
             echo "::error title=The gate status this run wrote is not the newest one::This run wrote status $STATUS_ID, but the newest status for '$CONTEXT' on $HEAD_SHA is ${NEWEST_ID:-<none>} (state ${NEWEST_STATE:-<none>}). The ruleset resolves a required context to the NEWEST status, so this run's verdict is not the one being enforced. Another run wrote after this one, or the write did not land. Do not merge. See docs/sop/10-ai-review.md."
             exit 1

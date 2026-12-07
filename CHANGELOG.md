@@ -18,6 +18,14 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
   one allowed exception. Existing repos are not backfilled.
 
 ### Fixed
+- **The AI-review gate no longer fails a clear PR because the status listing lags the write**
+  (#202). `publish-gate-status` read the statuses back once, straight after its POST, and GitHub's
+  listing could still omit the new status or rank an older one first — three false "Do not merge"
+  failures on spheres-of-influence#3 and #7. The read-back now retries with a bounded backoff
+  (~30 s) until its own status is the newest, and stops at once when a *higher* status id is
+  newest, since a later run really did supersede it. If its status never surfaces, the job still
+  fails closed, with a message that names listing lag rather than a competing run. The fleet picks
+  this up when the Admin moves `workflows-v1`.
 - **`fixed-on-develop` labels only what a merged PR delivers** (#197, `critical`; rules the
   design question in #142). The labeller put every `Refs #N` in the verification queue, so a PR
   that only cited issues queued them as fixed — in `c491-evals`, PR #74 cited four unbuilt issues
