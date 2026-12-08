@@ -58,6 +58,7 @@ A repo selects one branch-model profile in its `CLAUDE.md`; **Release-train is t
 branches are cut from `develop`, named `prefix/issue-number-kebab-slug` (e.g. `feature/42-highlight-yellow`):
 **`feature/`** for features/enhancements, **`fix/`** for bug fixes — **`fix/`, never `bugfix/`**. Other prefixes
 (`release/`, `hotfix/`, `chore/`, `docs/`, `test/`) keep their standard meanings.
+**`feature/`, never `feat/`** — the commit type is not the branch prefix; a desktop-worktree `claude/*` branch is renamed (`git branch -m`) before its first push ([topic 11](../../../docs/sop/11-claude-surfaces.md)).
 
 ### One issue → one branch → one PR
 
@@ -356,6 +357,7 @@ link first:** dead → warn the Requester, search the teamspace for the *Wolfpac
 
 ## Never
 
+- Brief a subagent without naming the skill(s) it must follow (this one for git/GitHub work) — a subagent never inherits the skills its parent loaded ([topic 11](../../../docs/sop/11-claude-surfaces.md)).
 - Guess the repo from a folder name, or invent an `origin`.
 - Commit directly to `main` or `develop` — no profile permits it (the one carve-out is a new repo's bootstrap scaffold push — the push that *creates* `main` and `develop`, `new-repo-bootstrap`); a real exemption is a **ruleset** change, named in that repo's `CLAUDE.md`.
 - Use `Closes` / `Fixes` / `Resolves #N` anywhere.

@@ -1,7 +1,7 @@
 # Rules index — every normative statement in `docs/sop/`, where it lives, what enforces it
 
 One row per rule at paragraph level (a bold imperative, a MUST / NEVER / ALWAYS, a table-row rule), across
-topics `01`–`10` and the four live runbooks (`ai-review`, `fix-round`, `new-repo-bootstrap`, `release`). The
+topics `01`–`11` and the four live runbooks (`ai-review`, `fix-round`, `new-repo-bootstrap`, `release`). The
 `Rule` column is a one-sentence restatement for lookup; **the linked section is the rule, this table is the
 index.** Where they differ, the topic text wins. IDs are stable: `R-<topic>-<nnn>` and `R-RB-<runbook>-<nnn>`,
 numbered in document order; a rule that moves keeps its ID.
@@ -13,7 +13,7 @@ and prompts do not count as enforcement here. A mechanism is credited only when 
 states; a row that bundles an enforced clause with discipline is split or marked `unenforced`. Where two rulesets
 enforce the same rule on their two branches, both are named. The [Unenforced](#unenforced) list at the end is derived from the table.
 
-Rows: **691** — ruleset 49 · CODEOWNERS 10 · workflow 39 · script 86 · unenforced 507. Hand-built for v1.5.0 (#166); no generator yet.
+Rows: **699** — ruleset 49 · CODEOWNERS 10 · workflow 39 · script 86 · unenforced 515. R-11 rows added by hand (#204). Hand-built for v1.5.0 (#166); no generator yet.
 
 ## Index
 
@@ -514,6 +514,14 @@ Rows: **691** — ruleset 49 · CODEOWNERS 10 · workflow 39 · script 86 · une
 | `R-10-160` | This SOP names the handoff files and fixes them all in the one run folder; `wp-codex-sop` defines their fields. | [`10-ai-review.md#the-handoff-contract`](10-ai-review.md#the-handoff-contract) | unenforced |
 | `R-10-161` | Every finding carries the claim, `file:line`, a concrete failure scenario, a severity, and a confidence with whether it was verified by execution. | [`10-ai-review.md#what-a-good-finding-contains`](10-ai-review.md#what-a-good-finding-contains) | unenforced |
 | `R-10-162` | A finding without a failure scenario is an opinion and is not filed; prefer few high-signal findings over exhaustive commentary. | [`10-ai-review.md#what-a-good-finding-contains`](10-ai-review.md#what-a-good-finding-contains) | unenforced |
+| `R-11-001` | Every Claude Code surface — the desktop app's Code tab, the VS Code extension, the CLI — obeys the same SOP; the surface is never a reason to skip or vary a rule. | [`11-claude-surfaces.md#one-sop-across-every-claude-code-surface`](11-claude-surfaces.md#one-sop-across-every-claude-code-surface) | unenforced |
+| `R-11-002` | The desktop app's Chat tab is not Claude Code and loads no `CLAUDE.md`, skills or hooks; SOP work is done from a Code surface, never from Chat. | [`11-claude-surfaces.md#one-sop-across-every-claude-code-surface`](11-claude-surfaces.md#one-sop-across-every-claude-code-surface) | unenforced |
+| `R-11-003` | The SOP's inputs — user-level `CLAUDE.md`, skills as directory links, user-scope MCP servers, hooks — are configured once at user scope, never as a per-surface copy or override. | [`11-claude-surfaces.md#configure-at-user-scope-not-per-surface`](11-claude-surfaces.md#configure-at-user-scope-not-per-surface) | unenforced |
+| `R-11-004` | A behaviour difference between surfaces is diagnosed by checking what the session loaded before any setting is changed. | [`11-claude-surfaces.md#configure-at-user-scope-not-per-surface`](11-claude-surfaces.md#configure-at-user-scope-not-per-surface) | unenforced |
+| `R-11-005` | A branch prefix comes from topic 01, never from the Conventional Commit types: `feature/`, never `feat/`. | [`11-claude-surfaces.md#branch-names-a-surface-creates`](11-claude-surfaces.md#branch-names-a-surface-creates) | unenforced — to be enforced by the branch-name guard hook, wolfpackdata/wp-codex-init-public#94, once merged |
+| `R-11-006` | A desktop worktree branch named `claude/<slug>` is renamed to `prefix/N-slug` before its first push, or worktree mode stays off for SOP repos. | [`11-claude-surfaces.md#branch-names-a-surface-creates`](11-claude-surfaces.md#branch-names-a-surface-creates) | unenforced — to be enforced by the branch-name guard hook, wolfpackdata/wp-codex-init-public#94, once merged |
+| `R-11-007` | A subagent brief names the skill(s) the subagent must follow — `github-gitflow` for git or GitHub work — because a subagent does not inherit the skills its parent loaded. | [`11-claude-surfaces.md#subagents-carry-the-sop-only-when-the-brief-names-it`](11-claude-surfaces.md#subagents-carry-the-sop-only-when-the-brief-names-it) | unenforced — to be backed by subagent-start skill pointers, wolfpackdata/wp-codex-init-public#95, once merged |
+| `R-11-008` | When a session looks off-SOP, run the four-step check of what it loaded, and fix a missing input at user scope rather than on the surface. | [`11-claude-surfaces.md#check-what-a-session-loaded`](11-claude-surfaces.md#check-what-a-session-loaded) | unenforced |
 | `R-RB-ai-review-001` | A `develop` PR whose diff touches auth, data migration, security, release tooling, CI, rulesets, or the SOP/skills takes the AI-review stage. | [`runbooks/ai-review.md#runbook--ai-review`](runbooks/ai-review.md#runbook--ai-review) | unenforced |
 | `R-RB-ai-review-002` | Every release PR takes the AI-review stage â€” every release, no exceptions, and there is no risk tiering on `main`. | [`runbooks/ai-review.md#runbook--ai-review`](runbooks/ai-review.md#runbook--ai-review) | unenforced |
 | `R-RB-ai-review-003` | Resolve `REPO` from git with `gh repo view --json nameWithOwner`, never from the folder name. | [`runbooks/ai-review.md#runbook--ai-review`](runbooks/ai-review.md#runbook--ai-review) | unenforced |
@@ -1071,6 +1079,14 @@ Rules the table marks `unenforced` — upheld by role discipline, the runbooks a
 - `R-10-160` — This SOP names the handoff files and fixes them all in the one run folder; `wp-codex-sop` defines their fields. ([`10-ai-review.md#the-handoff-contract`](10-ai-review.md#the-handoff-contract))
 - `R-10-161` — Every finding carries the claim, `file:line`, a concrete failure scenario, a severity, and a confidence with whether it was verified by execution. ([`10-ai-review.md#what-a-good-finding-contains`](10-ai-review.md#what-a-good-finding-contains))
 - `R-10-162` — A finding without a failure scenario is an opinion and is not filed; prefer few high-signal findings over exhaustive commentary. ([`10-ai-review.md#what-a-good-finding-contains`](10-ai-review.md#what-a-good-finding-contains))
+- `R-11-001` — Every Claude Code surface — the desktop app's Code tab, the VS Code extension, the CLI — obeys the same SOP; the surface is never a reason to skip or vary a rule. ([`11-claude-surfaces.md#one-sop-across-every-claude-code-surface`](11-claude-surfaces.md#one-sop-across-every-claude-code-surface))
+- `R-11-002` — The desktop app's Chat tab is not Claude Code and loads no `CLAUDE.md`, skills or hooks; SOP work is done from a Code surface, never from Chat. ([`11-claude-surfaces.md#one-sop-across-every-claude-code-surface`](11-claude-surfaces.md#one-sop-across-every-claude-code-surface))
+- `R-11-003` — The SOP's inputs — user-level `CLAUDE.md`, skills as directory links, user-scope MCP servers, hooks — are configured once at user scope, never as a per-surface copy or override. ([`11-claude-surfaces.md#configure-at-user-scope-not-per-surface`](11-claude-surfaces.md#configure-at-user-scope-not-per-surface))
+- `R-11-004` — A behaviour difference between surfaces is diagnosed by checking what the session loaded before any setting is changed. ([`11-claude-surfaces.md#configure-at-user-scope-not-per-surface`](11-claude-surfaces.md#configure-at-user-scope-not-per-surface))
+- `R-11-005` — A branch prefix comes from topic 01, never from the Conventional Commit types: `feature/`, never `feat/`. ([`11-claude-surfaces.md#branch-names-a-surface-creates`](11-claude-surfaces.md#branch-names-a-surface-creates))
+- `R-11-006` — A desktop worktree branch named `claude/<slug>` is renamed to `prefix/N-slug` before its first push, or worktree mode stays off for SOP repos. ([`11-claude-surfaces.md#branch-names-a-surface-creates`](11-claude-surfaces.md#branch-names-a-surface-creates))
+- `R-11-007` — A subagent brief names the skill(s) the subagent must follow — `github-gitflow` for git or GitHub work — because a subagent does not inherit the skills its parent loaded. ([`11-claude-surfaces.md#subagents-carry-the-sop-only-when-the-brief-names-it`](11-claude-surfaces.md#subagents-carry-the-sop-only-when-the-brief-names-it))
+- `R-11-008` — When a session looks off-SOP, run the four-step check of what it loaded, and fix a missing input at user scope rather than on the surface. ([`11-claude-surfaces.md#check-what-a-session-loaded`](11-claude-surfaces.md#check-what-a-session-loaded))
 - `R-RB-ai-review-001` — A `develop` PR whose diff touches auth, data migration, security, release tooling, CI, rulesets, or the SOP/skills takes the AI-review stage. ([`runbooks/ai-review.md#runbook--ai-review`](runbooks/ai-review.md#runbook--ai-review))
 - `R-RB-ai-review-002` — Every release PR takes the AI-review stage â€” every release, no exceptions, and there is no risk tiering on `main`. ([`runbooks/ai-review.md#runbook--ai-review`](runbooks/ai-review.md#runbook--ai-review))
 - `R-RB-ai-review-003` — Resolve `REPO` from git with `gh repo view --json nameWithOwner`, never from the folder name. ([`runbooks/ai-review.md#runbook--ai-review`](runbooks/ai-review.md#runbook--ai-review))

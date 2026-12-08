@@ -47,10 +47,15 @@ The standard operating procedure for all git and GitHub work in Wolfpack reposit
     an `APPROVE` / `REQUEST_CHANGES` verdict**, plus `[Codex Review]` issues only for
     out-of-scope P0/P1), the two labels, structural independence, and the file-based handoff
     contract.
+11. **[Claude surfaces](11-claude-surfaces.md)** — one SOP across every Claude Code surface (the
+    desktop app's Code tab, the VS Code extension, the CLI; the desktop Chat tab is not Claude
+    Code), inputs configured at user scope, renaming `feat/` and desktop-worktree `claude/*`
+    branches before the first push, subagent briefs that name the skill, and a four-step check of
+    what a session loaded.
 
 ### Rules index
 
-- **[Rules index](rules-index.md)** — every normative statement in topics 01–10 and the four live
+- **[Rules index](rules-index.md)** — every normative statement in topics 01–11 and the four live
   runbooks, one row per rule with a stable ID, where it lives, and what enforces it; ends with the
   list of rules nothing enforces.
 

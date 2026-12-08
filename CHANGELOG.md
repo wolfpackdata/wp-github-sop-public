@@ -9,6 +9,13 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
 ## [Unreleased]
 
 ### Added
+- **Topic 11 — Claude surfaces** (#204). One SOP across every Claude Code surface (the desktop
+  app's Code tab, the VS Code extension, the CLI; the desktop Chat tab is not Claude Code), inputs
+  configured at user scope, `feature/` never `feat/`, desktop-worktree `claude/*` branches renamed
+  before the first push, subagent briefs that name the skill, and a four-step check of what a
+  session loaded. Eight rules, `R-11-001`–`R-11-008`, all `unenforced` until
+  wolfpackdata/wp-codex-init-public#94 / #95 land; two decision-rule lines in `github-gitflow`. The audit
+  facts behind it are a dated record under `docs/history/`.
 - **The 1Password single-worker rule is part of the SOP** (#188). One long-lived signed-in
   PowerShell worker per session runs every secret-bearing step from a job queue, so the approval
   prompt appears once per session rather than once per command. It lands in the global core
