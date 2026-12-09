@@ -31,7 +31,14 @@ leaves it blank, use the area the commit actually touches.
   citation; which issue the PR *delivers* is its branch number or a `Delivers: #N` line
   ([what a merged PR delivers](03-issues-and-labels.md#what-a-merged-pr-delivers)).
   **Never use closing keywords** (`Closes` / `Fixes` / `Resolves #N`); see
-  [issue lifecycle](03-issues-and-labels.md) for why.
+  [issue lifecycle](03-issues-and-labels.md) for why. **The title, the body and the commit
+  messages all count, not only the diff.** GitHub reads closing keywords in the PR body, and
+  the body is not part of the reviewed diff: PR #141's description used one against #119 in
+  ordinary prose, and when #141 squash-merged GitHub closed #119 under the human's login, though
+  the diff, the commit and both reviews were clean (#144). The AI-review gate now
+  [fails on a closing keyword](10-ai-review.md#a-closing-keyword-fails-the-gate) in the title,
+  the body or (on a default-branch base) a commit message, including one inside a code span or
+  a quote. Write an example as `#N`.
 - **The PR body carries six things**, in the order the
   [PR template](../../.github/PULL_REQUEST_TEMPLATE.md) lays them out. That template is the
   canonical copy; every other repo in the org receives it **by inheritance** from

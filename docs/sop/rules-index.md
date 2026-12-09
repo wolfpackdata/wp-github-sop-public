@@ -13,7 +13,7 @@ and prompts do not count as enforcement here. A mechanism is credited only when 
 states; a row that bundles an enforced clause with discipline is split or marked `unenforced`. Where two rulesets
 enforce the same rule on their two branches, both are named. The [Unenforced](#unenforced) list at the end is derived from the table.
 
-Rows: **699** — ruleset 49 · CODEOWNERS 10 · workflow 39 · script 86 · unenforced 515. R-11 rows added by hand (#204). Hand-built for v1.5.0 (#166); no generator yet.
+Rows: **700** — ruleset 49 · CODEOWNERS 10 · workflow 40 · script 86 · unenforced 515. R-11 rows added by hand (#204). Hand-built for v1.5.0 (#166); no generator yet.
 
 ## Index
 
@@ -60,6 +60,7 @@ Rows: **699** — ruleset 49 · CODEOWNERS 10 · workflow 39 · script 86 · une
 | `R-02-002` | The commit scope comes from the issue's *Affected area* when the issue names one, otherwise from the area the commit actually touches. | [`02-commits-and-prs.md#commit-messages--conventional-commits-with-an-area-scope`](02-commits-and-prs.md#commit-messages--conventional-commits-with-an-area-scope) | unenforced |
 | `R-02-003` | Pull requests squash-merge into `develop`, keeping one squashed commit per PR. | [`02-commits-and-prs.md#pull-requests`](02-commits-and-prs.md#pull-requests) | ruleset — `sop-develop` |
 | `R-02-004` | Reference issues plainly in the PR body as `#N` or `Refs #N`; never use closing keywords (`Closes` / `Fixes` / `Resolves #N`). | [`02-commits-and-prs.md#pull-requests`](02-commits-and-prs.md#pull-requests) | unenforced |
+| `R-02-038` | A closing keyword against an issue in a PR's title, body or (on a default-branch base) commit messages fails the AI-review gate's required context, including one inside a code span or a quote. | [`10-ai-review.md#a-closing-keyword-fails-the-gate`](10-ai-review.md#a-closing-keyword-fails-the-gate) | workflow — `ai-review-gate.yml` |
 | `R-02-005` | The PR body carries six things, in the order the PR template lays them out. | [`02-commits-and-prs.md#pull-requests`](02-commits-and-prs.md#pull-requests) | unenforced |
 | `R-02-006` | This repo's `.github/PULL_REQUEST_TEMPLATE.md` is the canonical copy; every other org repo receives it by inheritance from `wolfpackdata/.github` rather than carrying its own. | [`02-commits-and-prs.md#pull-requests`](02-commits-and-prs.md#pull-requests) | unenforced |
 | `R-02-007` | The PR body's Summary states what changed and why, in a sentence or two. | [`02-commits-and-prs.md#pull-requests`](02-commits-and-prs.md#pull-requests) | unenforced |
@@ -407,7 +408,7 @@ Rows: **699** — ruleset 49 · CODEOWNERS 10 · workflow 39 · script 86 · une
 | `R-10-053` | The label comes off only on `APPROVE`, and only `main-wolfpack` takes it off; after `REQUEST_CHANGES` the implementer fixes, pushes, posts dispositions and re-requests, and never removes it. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | unenforced |
 | `R-10-054` | The reviewer's `APPROVE` is a stage verdict that never satisfies the `main` ruleset and is not the Admin's approval. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | CODEOWNERS — `.github/CODEOWNERS` |
 | `R-10-055` | The required status check `needs-ai-review must be clear` stays pending while the label is on and gates on the label, never on the findings. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | workflow — `ai-review-gate.yml` |
-| `R-10-056` | The gate's job always concludes `success`; the blocking state is a commit status on the head SHA — `pending` while the label is on, `success` once it is off, never `failure` or `error`. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | workflow — `ai-review-gate.yml` |
+| `R-10-056` | The gate's job concludes `success` unless the PR uses a closing keyword; the review-stage state is a commit status on the head SHA — `pending` while the label is on, `success` once it is off, never `failure` or `error`. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | workflow — `ai-review-gate.yml` |
 | `R-10-057` | The publishing job is named `publish-gate-status` and must not compete with the required status context. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | workflow — `ai-review-gate.yml` |
 | `R-10-058` | A run of the gate workflow that concludes `failure` is a real defect, and no one merges past it. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | unenforced |
 | `R-10-059` | On a fork PR the gate's read-only token cannot publish, so the required context stays expected and never reported. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | workflow — `ai-review-gate.yml` |

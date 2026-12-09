@@ -16,9 +16,10 @@ subfolder name. This pin is the per-repo anchor described in
 A **workbench for authoring the Wolfpack GitHub SOP** — the standard operating procedure
 that governs git/GitHub work across all of Ry's repos. It is **documentation with a script
 surface, not an application**: there is no build and no runtime, but `scripts/` holds about
-6,600 lines of bash, four scripts carry `--self-test` (`sop-audit.sh`, `sop-drift.sh`,
-`docs-link-check.sh`, `review-queue.sh`), and `.github/workflows/script-self-tests.yml` runs
-three of them on every pull request (#133) — that is the CI gate this repo has.
+6,600 lines of bash, five scripts carry `--self-test` (`sop-audit.sh`, `sop-drift.sh`,
+`docs-link-check.sh`, `review-queue.sh`, `check-closing-keywords.sh`), and
+`.github/workflows/script-self-tests.yml` runs four of them on every pull request (#133, #144) —
+that is the CI gate this repo has.
 `scripts/docs-link-check.sh` is the local link check topic 07 has run before merging a PR that
 renames a heading or moves a file ([`R-07-011`](docs/sop/rules-index.md)).
 

@@ -326,8 +326,9 @@ Admin overrides with a stated reason written in the PR.**
   `findings.json`, and saying otherwise would overstate it. Taking the label off is the deliberate
   act that says the stage is done, and it is the role honouring the rule below that decides
   whether it *is* done.
-- **Pending, never failed — and the difference is not cosmetic** (#97). The workflow's job always
-  concludes `success`; the gate state lives in a **commit status** it publishes against
+- **Pending, never failed — and the difference is not cosmetic** (#97). The workflow's job
+  concludes `success` unless the PR uses a
+  [closing keyword](#a-closing-keyword-fails-the-gate); the gate state lives in a **commit status** it publishes against
   `github.event.pull_request.head.sha`: `state: pending` while the label is on, `state: success`
   once it is off. A pending required check disables the merge button exactly as well as a failing
   one, and it sends no failure notification. The earlier design reported a `failure` to describe a
@@ -336,14 +337,17 @@ Admin overrides with a stated reason written in the PR.**
   produced roughly **201 "PR run failed: AI review gate" email threads in 14 days** (measured
   2026-09-01), burying the genuine CI failures the same mailbox carries. A filter would have
   hidden both. Four consequences worth writing down:
-  - **The blocking state is never `failure` or `error`, and never `success` while the label is
-    on.** Pending is the only state that blocks without lying. (Under the check-run design the
+  - **The review-stage state is never `failure` or `error`, and never `success` while the label
+    is on.** Pending is the only state that blocks without lying. The one `failure` the gate
+    publishes is a true statement about the PR, not a stage still to run: a
+    [closing keyword](#a-closing-keyword-fails-the-gate) in it. (Under the check-run design the
     same trap was `conclusion: neutral`, which GitHub counts as *passing* — a neutral gate would
     have looked correct and been open everywhere at once.)
   - **The job that publishes it is named `publish-gate-status`, not the context.** The status
     context is what the ruleset requires; the job name is not, and the two must not compete.
   - **A run of this workflow that concludes `failure` is now a real defect** — the context did not
-    land in the state the job intended, or the token could not write it. Do not merge past it.
+    land in the state the job intended, or the token could not write it — or the PR uses a
+    closing keyword, which the annotations name. Do not merge past it.
   - **It is a commit status and not a check run, and that is a measurement** (#122). See [how the
     required context resolves](#how-the-required-context-resolves--the-newest-status-wins).
 - **Fork PRs: the gate cannot publish, and that is fail-closed — and the reusable form does not
@@ -357,6 +361,20 @@ Admin overrides with a stated reason written in the PR.**
   The workflow names the fork case in its run log rather than leaving an opaque 403.
   (`pull_request_target` carries write permission and is a well-known footgun; not worth it for a
   fleet with no fork traffic. `fixed-on-develop.yml` documents the same gap for the same reason.)
+- <a id="a-closing-keyword-fails-the-gate"></a>**A closing keyword fails the gate** (#144). On
+  every run, label or no label, the gate reads the PR's **title** and **body** live, and its
+  **commit messages** when the base is the default branch (the only base where GitHub acts on
+  them). A closing keyword against an issue (`close`, `fix`, `resolve` and their `-s` / `-d` /
+  `-es` / `-ed` forms, followed by `#N`, `owner/repo#N` or an issue URL) turns the required
+  context to `state: failure` and fails the job, with an annotation naming each line. Nothing is
+  stripped first, so a keyword inside a code span or a quote still trips it: write an example
+  as `#N`, cite a real issue as `Refs #N`, then edit the PR, and the `edited` trigger re-runs the
+  gate. This is the server-side half of [topic 02's ban](02-commits-and-prs.md#pull-requests):
+  the body is not part of the reviewed diff, so neither the reviewer nor a hook is the control.
+  The scanner lives inside the workflow and is exercised by
+  [`scripts/check-closing-keywords.sh`](../../scripts/check-closing-keywords.sh) `--self-test` on
+  every pull request. A carrier without `edited` in its trigger list still scans on every push
+  and label change, but misses a body reworded in between until the next one.
 - **Hooks were considered and rejected for this.** A hook runs on the developer's machine, binds
   one model at a time, and is trusted by the process it is meant to constrain — it can advise an
   agent and cannot gate a merge button. **Put the enforcement where the effect lands:** the forge

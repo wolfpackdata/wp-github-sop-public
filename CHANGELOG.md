@@ -9,6 +9,15 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
 ## [Unreleased]
 
 ### Added
+- **The AI-review gate fails a PR that uses a closing keyword** (#144). `publish-gate-status`
+  reads the title, the body and (on a default-branch base) the commit messages live, and a
+  closing keyword against an issue turns `needs-ai-review must be clear` to `failure`, label or
+  no label, with an annotation naming each line. The callers gain the `edited` trigger so a
+  reworded body is re-scanned. The scanner lives inside the workflow and
+  `scripts/check-closing-keywords.sh --self-test` runs its fixtures against that exact block on
+  every pull request. Topic 02 now says the body counts, with #141 as the example (`R-02-038`).
+  The fleet picks it up when the Admin moves `workflows-v1`; the `edited` trigger needs a carrier
+  sweep.
 - **Topic 11 — Claude surfaces** (#204). One SOP across every Claude Code surface (the desktop
   app's Code tab, the VS Code extension, the CLI; the desktop Chat tab is not Claude Code), inputs
   configured at user scope, `feature/` never `feat/`, desktop-worktree `claude/*` branches renamed

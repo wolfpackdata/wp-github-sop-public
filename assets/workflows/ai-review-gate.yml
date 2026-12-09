@@ -14,10 +14,11 @@
 #
 # THE THREE LINES YOU MUST NOT LOSE, and why they are here rather than there:
 #
-#   * `types: [opened, reopened, synchronize, labeled, unlabeled]` — the CALLER owns the trigger
-#     list. Without `labeled` / `unlabeled` the check only re-evaluates on a push, so removing
-#     the label would leave a stale pending check and the only way to open the gate would be an
-#     empty commit.
+#   * `types: [opened, reopened, synchronize, labeled, unlabeled, edited]` — the CALLER owns the
+#     trigger list. Without `labeled` / `unlabeled` the check only re-evaluates on a push, so
+#     removing the label would leave a stale pending check and the only way to open the gate
+#     would be an empty commit. Without `edited` a closing keyword written into the title or
+#     body after the last push is never scanned (#144).
 #   * `statuses: write` — publishes the commit status that IS the required context. It replaced
 #     `checks: write` in #122: a check run belongs to a check suite the API cannot choose, so from
 #     the second workflow run onward the gate's own newest run published nothing the ruleset could
@@ -58,7 +59,7 @@ name: AI review gate
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, labeled, unlabeled]
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited]
 
 permissions:
   statuses: write

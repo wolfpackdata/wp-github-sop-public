@@ -74,17 +74,21 @@
 #      are the false statements and the mail #97 removed — and never `success` while the label is
 #      on, which would open a required gate before the review ran. The check-run era's trap was
 #      the same shape: `conclusion: neutral` counts as PASSING, so it was never used either.
+#      The ONE `failure` is a closing keyword in the PR (#144): that is a true statement about
+#      the PR, not a review still to come, so it is reported as one and the job fails with it.
 #   4. The check is keyed to `github.event.pull_request.head.sha`, never `github.sha` — on a
 #      `pull_request` event `github.sha` is the ephemeral merge commit, and a check keyed to it
 #      never satisfies the ruleset, which evaluates the head SHA. Under a stub the `github`
 #      context is the CALLER's event, so this expression resolves exactly as it always did.
-#   5. The trigger list `[opened, reopened, synchronize, labeled, unlabeled]` is the load-bearing
-#      set: without `labeled` / `unlabeled` the check would only re-evaluate on a push, so
-#      removing the label would leave a stale pending check and the only way to open the gate
-#      would be an empty commit — a guardrail whose release valve is a lie about the code. That
-#      list now lives in the CALLERS, which is the one thing the stub design moved out of here.
+#   5. The trigger list `[opened, reopened, synchronize, labeled, unlabeled, edited]` is the
+#      load-bearing set: without `labeled` / `unlabeled` the check would only re-evaluate on a
+#      push, so removing the label would leave a stale pending check and the only way to open the
+#      gate would be an empty commit — a guardrail whose release valve is a lie about the code.
+#      Without `edited` (#144) a closing keyword written into the title or body after the last
+#      push would never be scanned. That list now lives in the CALLERS, which is the one thing
+#      the stub design moved out of here.
 #   6. LAST-EVENT SAFETY is two mechanisms, and it takes both (PR99-001). GitHub runs workflow
-#      runs concurrently with no ordering guarantee, and five triggers on one PR means they
+#      runs concurrently with no ordering guarantee, and six triggers on one PR means they
 #      overlap routinely — `opened` and `labeled` arrive seconds apart on every review request.
 #      Two runs racing on one check run can land the OLDER event's verdict last, and that failure
 #      is not symmetric: the losing order publishes `success` while `needs-ai-review` is still on
@@ -140,9 +144,10 @@ name: AI review gate
 
 on:
   pull_request:
-    # `labeled` / `unlabeled` are the load-bearing pair — see point 5 in the header of
+    # `labeled` / `unlabeled` are the load-bearing pair, and `edited` re-scans a reworded title or
+    # body for closing keywords (#144) — see point 5 in the header of
     # `.github/workflows/ai-review-gate.yml` in wp-github-sop.
-    types: [opened, reopened, synchronize, labeled, unlabeled]
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited]
 
 # ======================== SHARED BODY BEGIN ========================
 # EVERY BYTE BELOW THIS LINE IS IDENTICAL IN TWO FILES:
@@ -176,7 +181,7 @@ jobs:
   publish-gate-status:
     # UNCONDITIONAL, deliberately. There is no `if:` on this job, because a job GitHub reports as
     # `skipped` is a job that never publishes anything — and the whole point is that the required
-    # context exists, and carries the right state, on every one of the five trigger events. The
+    # context exists, and carries the right state, on every one of the six trigger events. The
     # label branch lives INSIDE the step below.
     #
     # This name is NOT the required context — `needs-ai-review must be clear` is, and it is
@@ -199,7 +204,7 @@ jobs:
     # the job: a caller-level `concurrency:` would have to be repeated, identically, in all 32 stubs
     # and in the three public repos' local copies, and the first one that drifted would silently
     # un-serialize that repo's gate. One job, one group, one place to change it.
-    # GitHub runs workflow runs concurrently and guarantees no ordering between them. Five triggers
+    # GitHub runs workflow runs concurrently and guarantees no ordering between them. Six triggers
     # on one PR means runs routinely overlap — `opened` and `labeled` arrive seconds apart on every
     # review request — and two runs racing on one context can land the OLDER event's verdict last.
     # That failure is not symmetric: the losing order publishes `success` while `needs-ai-review` is
@@ -252,7 +257,63 @@ jobs:
             echo "::notice title=Label state moved on::The $GITHUB_EVENT_NAME payload said needs-ai-review=$LABEL_IN_PAYLOAD; the pull request currently says $LABEL_PRESENT. Publishing the current state, which is the point of reading it live."
           fi
 
-          if [ "$LABEL_PRESENT" = 'true' ]; then
+          # CLOSING KEYWORDS (#144). The SOP bans them (topic 02) because GitHub acts on them at
+          # merge, and the PR body is not part of the reviewed diff: #141's body said "close" and
+          # an issue number in ordinary prose, and GitHub closed that issue under the human's
+          # login when #141 merged, though the diff, the commit and both reviews were clean.
+          # This is the server-side control. It reads the title, the body and - when the base is
+          # the default branch, the only base where GitHub acts on a commit message - every
+          # commit message LIVE, at mutation time, for the same reason the labels are read live.
+          # One hit turns the required context to `failure`, label or no label. Nothing is
+          # stripped first: a keyword in a code span or a quote still trips it, because failing
+          # closed on an example is cheap and missing a real one is not. Write an example as
+          # `#N`, and cite a real issue as `Refs #N`.
+          # The function between the two markers is extracted and exercised, byte for byte, by
+          # `scripts/check-closing-keywords.sh --self-test` in wp-github-sop. Keep it self-contained.
+          # >>> closing-keyword-scan
+          closing_keyword_hits() {
+            grep -inE '(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?)([[:space:]]*:[[:space:]]*|[[:space:]]+)([[:alnum:]_.-]+/[[:alnum:]_.-]+#[0-9]+|#[0-9]+|https?://[^[:space:]]+/issues/[0-9]+)' || true
+          }
+          # <<< closing-keyword-scan
+
+          KEYWORD_HITS=''
+          # $1 names where the text came from; the text arrives on stdin.
+          add_keyword_hits() {
+            local where="$1" hit
+            while IFS= read -r hit; do
+              KEYWORD_HITS+="$where line ${hit%%:*}: ${hit#*:}"$'\n'
+            done < <(tr -d '\r' | closing_keyword_hits)
+          }
+          # Fetched into variables first, never inside a process substitution, so a failed read
+          # stops the job under `set -e` instead of passing as "no keywords".
+          PR_JSON="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
+          BASE_REF="$(jq -r '.base.ref' <<<"$PR_JSON")"
+          DEFAULT_BRANCH="$(jq -r '.base.repo.default_branch' <<<"$PR_JSON")"
+          add_keyword_hits 'title' < <(jq -r '.title // ""' <<<"$PR_JSON")
+          add_keyword_hits 'body' < <(jq -r '.body // ""' <<<"$PR_JSON")
+          COMMITS_SCANNED='no - the base is not the default branch, so GitHub ignores commit messages'
+          if [ "$BASE_REF" = "$DEFAULT_BRANCH" ]; then
+            # One line per commit: the SHA, a space, and the message as a JSON string.
+            COMMIT_LINES="$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/commits" \
+              --jq '.[] | .sha + " " + (.commit.message | @json)')"
+            while IFS= read -r line; do
+              [ -n "$line" ] || continue
+              add_keyword_hits "commit ${line:0:7}" < <(jq -r . <<<"${line#* }")
+            done <<<"$COMMIT_LINES"
+            COMMITS_SCANNED='yes'
+          fi
+
+          if [ -n "$KEYWORD_HITS" ]; then
+            # FAILURE: the one state point 3 allows besides pending and success.
+            WANT_STATE='failure'
+            FIRST_HIT="${KEYWORD_HITS%%$'\n'*}"
+            DESCRIPTION="Closing keyword in the PR ${FIRST_HIT%%: *} - cite the issue as Refs #N instead"
+            while IFS= read -r hit; do
+              [ -n "$hit" ] || continue
+              hit="${hit//'%'/%25}"
+              echo "::error title=Closing keyword in the pull request::$hit - GitHub would close that issue at merge, and the SOP keeps issues open until they are verified. Reword it as Refs #N (docs/sop/02-commits-and-prs.md)."
+            done <<<"$KEYWORD_HITS"
+          elif [ "$LABEL_PRESENT" = 'true' ]; then
             # PENDING: `state: pending`. Never `failure` or `error` — see point 3.
             WANT_STATE='pending'
             DESCRIPTION='AI review pending - main-wolfpack removes the label on APPROVE'
@@ -300,9 +361,28 @@ jobs:
           # is the one this run just wrote is what proves the gate's verdict is the one that counts
           # — the assertion the check-run design could not make, and whose absence let five merges
           # through on an admin bypass. `/commits/<sha>/statuses` is newest-first.
-          NEWEST="$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses?per_page=100" \
-            --jq "[.[] | select(.context == \"$CONTEXT\")] | first // empty")"
-          NEWEST_ID="$(printf '%s' "$NEWEST" | jq -r '.id // empty')"
+          #
+          # THE LISTING LAGS THE WRITE (#202). Straight after the POST, the listing can omit this
+          # run's status or still rank an older one first, though the write landed and is the
+          # newest. Measured on spheres-of-influence#3 and #7: three false "Do not merge" failures
+          # on clear PRs, each one gone from a later read of the same SHA. So read with a bounded
+          # backoff (2+4+8+16 s, ~30 s) and stop as soon as the answer is final:
+          #   * the newest is this run's status      -> proceed to the assertions below;
+          #   * the newest id is HIGHER than ours    -> a later run really did write after this
+          #     one (status ids only grow); retrying cannot change that, so assert at once.
+          # Anything else (ours absent, or an older id still ranked first) is lag: wait and re-read.
+          # If the bound runs out the job still fails closed, with a message that says lag.
+          NEWEST=''
+          NEWEST_ID=''
+          for DELAY in 0 2 4 8 16; do
+            sleep "$DELAY"
+            NEWEST="$(gh api "repos/$REPO/commits/$HEAD_SHA/statuses?per_page=100" \
+              --jq "[.[] | select(.context == \"$CONTEXT\")] | first // empty")"
+            NEWEST_ID="$(printf '%s' "$NEWEST" | jq -r '.id // empty')"
+            if [ "$NEWEST_ID" = "$STATUS_ID" ]; then break; fi
+            if [ -n "$NEWEST_ID" ] && [ "$NEWEST_ID" -gt "$STATUS_ID" ]; then break; fi
+            echo "read-back: newest for '$CONTEXT' is ${NEWEST_ID:-<none>}, this run wrote $STATUS_ID - listing not caught up yet"
+          done
           NEWEST_STATE="$(printf '%s' "$NEWEST" | jq -r '.state // empty')"
           COMBINED="$(gh api "repos/$REPO/commits/$HEAD_SHA/status" --jq '.state // empty')"
 
@@ -317,8 +397,20 @@ jobs:
             echo "| status written | \`${STATUS_ID:-<none>}\` -> \`$WANT_STATE\` |"
             echo "| newest status for this context | \`${NEWEST_ID:-<none>}\` -> \`${NEWEST_STATE:-<none>}\` |"
             echo "| combined state for the commit | \`${COMBINED:-<none>}\` |"
+            echo "| commit messages scanned for closing keywords | $COMMITS_SCANNED |"
             echo
-            if [ "$WANT_STATE" = 'pending' ]; then
+            if [ "$WANT_STATE" = 'failure' ]; then
+              echo "This pull request uses a closing keyword, so the gate **fails** until it is reworded."
+              echo "GitHub would close the issue at merge; the SOP keeps issues open until they are"
+              echo "verified. Cite the issue as \`Refs #N\` and edit the title or body (or reword the"
+              echo "commit). Where it was found:"
+              echo
+              echo '```text'
+              printf '%s' "$KEYWORD_HITS"
+              echo '```'
+              echo
+              echo "See docs/sop/02-commits-and-prs.md in wolfpackdata/wp-github-sop-public."
+            elif [ "$WANT_STATE" = 'pending' ]; then
               echo "This pull request carries \`needs-ai-review\`, so the AI-review stage is still open."
               echo "The context stays **pending** rather than failing: a pending required check blocks the"
               echo "merge exactly as a failing one does, and it makes no false statement about the run."
@@ -336,6 +428,11 @@ jobs:
           # THE ASSERTION NOBODY HAD (#122). If the status this run wrote is not the newest one for
           # the context, the ruleset is reading somebody else's verdict and this gate is not the
           # gate. Fail loud rather than leave a green-looking pull request behind a stale answer.
+          if [ "$NEWEST_ID" != "$STATUS_ID" ] && { [ -z "$NEWEST_ID" ] || [ "$NEWEST_ID" -lt "$STATUS_ID" ]; }; then
+            echo "::error title=The gate status was not visible within ~30 s::This run wrote status $STATUS_ID, but after ~30 s of re-reading, the newest status for '$CONTEXT' on $HEAD_SHA is still ${NEWEST_ID:-<none>} (state ${NEWEST_STATE:-<none>}) - an OLDER id or none, so no later run superseded it. The likely cause is GitHub's status listing lagging the write (#202), not a competing run. Failing closed: re-run this job, and if it repeats, read GET repos/$REPO/commits/$HEAD_SHA/statuses before merging. See docs/sop/10-ai-review.md."
+            exit 1
+          fi
+
           if [ "$NEWEST_ID" != "$STATUS_ID" ]; then
             echo "::error title=The gate status this run wrote is not the newest one::This run wrote status $STATUS_ID, but the newest status for '$CONTEXT' on $HEAD_SHA is ${NEWEST_ID:-<none>} (state ${NEWEST_STATE:-<none>}). The ruleset resolves a required context to the NEWEST status, so this run's verdict is not the one being enforced. Another run wrote after this one, or the write did not land. Do not merge. See docs/sop/10-ai-review.md."
             exit 1
@@ -343,6 +440,12 @@ jobs:
 
           if [ "$NEWEST_STATE" != "$WANT_STATE" ]; then
             echo "::error title=Gate status is not in the intended state::Wanted state=$WANT_STATE; read back state=${NEWEST_STATE:-<none>}. The gate cannot be trusted in this state - do not merge. See docs/sop/10-ai-review.md."
+            exit 1
+          fi
+
+          # The closing-keyword failure was published and read back; the job fails with it, so the
+          # run that blocked the merge is the run that says why (the annotations above).
+          if [ "$WANT_STATE" = 'failure' ]; then
             exit 1
           fi
 
@@ -362,9 +465,9 @@ jobs:
     # WHY THIS JOB CARRIES AN `if:` WHEN `publish-gate-status` MUST NOT.
     # `publish-gate-status` is unconditional because a job GitHub reports as `skipped` publishes no
     # check run, and the gate's entire contract is that the required context reports on every one
-    # of the five trigger events (#99). This job is the opposite case: a review request is not a
+    # of the six trigger events (#99). This job is the opposite case: a review request is not a
     # check, is required by no ruleset, and cannot block a merge — so a skipped `request-review` is
-    # an honest no-op that nothing is waiting on. The `if:` is what keeps `synchronize` and
+    # an honest no-op that nothing is waiting on. The `if:` is what keeps `synchronize`, `edited` and
     # `unlabeled` from reaching the step at all, which is cheaper and clearer than a step that
     # starts a runner in order to decide it has nothing to do.
     #
