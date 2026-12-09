@@ -65,6 +65,12 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
   runbooks, the private-repo example, the global core and the `github-gitflow` skill point at the
   definition. Fan-out: the reusable workflow reaches every caller-stub repo on its own; the
   standalone copies and the org `.github` PR template take byte-identical copies.
+- **The fleet audit checks for `sop-fanout`** (#152, `codex-review`). `sop-audit.sh`'s
+  `SOP_LABELS` stopped at seven labels, so the `Labels` column printed `Y` on a repo that could
+  not carry the fan-out marker. The array now holds all eight. A comment next to it says
+  membership is exactly what `bootstrap-labels.sh` creates, and why `sop-drift` is left out.
+  `--self-test` pins both the `missing: sop-fanout` verdict and the equality with the bootstrap
+  script.
 - **Topic 10 names why a review couldn't execute** (#186). The Codex sandbox reaches only
   machine-scope toolchains on Windows, so reviews had silently gone static; topic 10 now points to
   the install rule and probe in wp-codex-init and the recording rule in wp-codex-sop

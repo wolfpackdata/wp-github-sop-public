@@ -103,7 +103,8 @@
 #               therefore an expected waypoint in the Admin's rollout, not a broken ruleset.
 #               It still marks the row as a gap, exactly like `.gitignore`: a next step that is
 #               measured rather than remembered.
-#   labels      `Y` when all seven SOP labels exist, else the missing ones.
+#   labels      `Y` when all eight SOP labels exist, else the missing ones. The set is
+#               `SOP_LABELS` below, which mirrors scripts/bootstrap-labels.sh (#152).
 #   CODEOWNERS  `Y` when `.github/CODEOWNERS` is on the default branch, else `missing:`.
 #               THE ISSUE FORMS AND PR TEMPLATE ARE NOT CHECKED, AND THEIR ABSENCE IS NOT
 #               DRIFT. They are GitHub *default community health files*, served to every repo
@@ -258,7 +259,18 @@ done
 # The self-test touches no forge, so it must not require a credential to run.
 [[ "$SELF_TEST" == "true" ]] || command -v gh >/dev/null 2>&1 || die "gh is not on PATH"
 
-SOP_LABELS=(bug enhancement documentation critical fixed-on-develop codex-review needs-ai-review)
+# WHAT GOVERNS MEMBERSHIP (#152): this array is EXACTLY the label set scripts/bootstrap-labels.sh
+# creates, its three default classification labels plus its custom labels, and that script follows
+# the topic 03 table (docs/sop/03-issues-and-labels.md, "Custom labels — create-if-missing
+# summary"). A label added to topic 03 and the bootstrap script is added here in the same change.
+# Otherwise the audit certifies `Y` on a repo that cannot carry it, which is how `sop-fanout` (the
+# fan-out PR's marker since v1.3.0) went unaudited until #152.
+#
+# Deliberately NOT audited: `sop-drift`. It is not part of the fleet baseline. The weekly
+# `.github/workflows/sop-audit.yml` creates it on demand, create-if-missing, in wp-github-sop
+# alone, where the one drift issue lives. A fleet repo never needs it, so requiring it would turn
+# every row red.
+SOP_LABELS=(bug enhancement documentation critical fixed-on-develop codex-review needs-ai-review sop-fanout)
 
 # --- the workflow templates, read out of THIS checkout (#105) ---------------------------
 # cd + pwd rather than `readlink -f`: absent on macOS, fussy under Git Bash on Windows.
@@ -1587,6 +1599,22 @@ run_self_test() {
   eq "no status-check rule is nogate, not an on-create deviation" ""         "$(validate_ruleset sop-develop develop 0 false squash "$dev_repo_nogate" repo)"
   if ruleset_nogate "$dev_repo_nogate"; then ok "ruleset_nogate still reads the count with the eleventh field present"; else bad "ruleset_nogate still reads the count with the eleventh field present" "0" "1"; fi
   if ruleset_nogate "$dev_repo_ok"; then bad "a gated ruleset is not nogate" "1" "0"; else ok "a gated ruleset is not nogate"; fi
+
+  # 5. The label set (#152). `check_labels` reads one `gh label list`; a subshell-scoped `gh`
+  #    function stands in for it, so nothing is called and nothing leaks into later cases.
+  local all_labels="bug,enhancement,documentation,critical,fixed-on-develop,codex-review,needs-ai-review,sop-fanout"
+  local no_fanout="bug,enhancement,documentation,critical,fixed-on-develop,codex-review,needs-ai-review,sop-drift"
+  eq "a repo carrying every SOP label is Y" "Y" \
+    "$( gh() { echo "$all_labels"; }; check_labels o/r )"
+  eq "a repo without sop-fanout fails the Labels verdict" "missing: sop-fanout" \
+    "$( gh() { echo "$no_fanout"; }; check_labels o/r )"
+  # Membership is written down as "exactly what bootstrap-labels.sh creates", so hold it to that:
+  # a label added to one list and not the other fails here, not in a fleet sweep.
+  local boot_labels=""
+  boot_labels="$(grep -oE '^ensure_label "[^"]+"' "$SOP_ROOT/scripts/bootstrap-labels.sh" \
+                 | sed -E 's/^ensure_label "([^"]+)"/\1/' | sort | tr '\n' ' ')"
+  eq "SOP_LABELS is exactly the set scripts/bootstrap-labels.sh creates" "$boot_labels" \
+    "$(printf '%s\n' "${SOP_LABELS[@]}" | sort | tr '\n' ' ')"
 
   printf '
 %d passed, %d failed
