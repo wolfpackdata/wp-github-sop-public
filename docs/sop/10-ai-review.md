@@ -65,7 +65,7 @@ second thing to remember. The two halves are not the same fact and both are stil
 
 | | What it is | What it does |
 |---|---|---|
-| `needs-ai-review` (label) | the **gate** | the commit status `needs-ai-review must be clear` sits pending while it is on; **this** is what blocks the merge |
+| `needs-ai-review` (label) | the **gate** | the commit status `needs-ai-review must be clear` sits pending while it is on — unless [the native Codex verdict](#a-second-path-the-native-codex-verdict-available-not-yet-the-default) clears it at the head SHA; **this** is what blocks the merge |
 | review request to `main-wolfpack` | the **assignment** | puts the PR in the reviewer's queue; a review request **cannot block anything** |
 
 Forgetting the second used to fail in the quietest way this SOP has: the gate still blocked, the
@@ -313,7 +313,8 @@ Admin overrides with a stated reason written in the PR.**
   moment a review is submitted, so the re-request is what puts the PR back in the queue — and the
   scoped re-review, **run in the same run folder** ([the handoff contract](#the-handoff-contract)),
   ends in a verdict again. **The implementer never removes the label**, whatever
-  the findings say. The Admin's written override is the only other way it comes off.
+  the findings say. The Admin's written override is the only other way it comes off. The gate
+  itself can still clear with the label on, by [the native Codex verdict](#a-second-path-the-native-codex-verdict-available-not-yet-the-default) alone.
 - **The reviewer's `APPROVE` is a stage verdict, not a merge approval.** It never satisfies the
   `main` ruleset and it is not the Admin's approval ([Independence](#independence)).
 - **The stage is enforced; the severity judgement is not.** A required status check —
@@ -322,7 +323,7 @@ Admin overrides with a stated reason written in the PR.**
   every repo reaches through one of the three
   [carriers](#how-the-fleet-carries-the-gate--one-reusable-workflow-three-carriers) — **stays
   pending** while `needs-ai-review` is on the PR, so the merge button is disabled until the label
-  comes off. **It gates on the label, not on the findings:** the check cannot read
+  comes off — or until [the native Codex verdict](#a-second-path-the-native-codex-verdict-available-not-yet-the-default) clears it with the label on. **It gates on the label, not on the findings:** the check cannot read
   `findings.json`, and saying otherwise would overstate it. Taking the label off is the deliberate
   act that says the stage is done, and it is the role honouring the rule below that decides
   whether it *is* done. The one verdict it does read is the native Codex review's, pinned to the
@@ -331,7 +332,7 @@ Admin overrides with a stated reason written in the PR.**
   concludes `success` unless the PR uses a
   [closing keyword](#a-closing-keyword-fails-the-gate); the gate state lives in a **commit status** it publishes against
   `github.event.pull_request.head.sha`: `state: pending` while the label is on, `state: success`
-  once it is off. A pending required check disables the merge button exactly as well as a failing
+  once it is off — or, label on, on a clean native Codex verdict at the head SHA. A pending required check disables the merge button exactly as well as a failing
   one, and it sends no failure notification. The earlier design reported a `failure` to describe a
   healthy, expected state — a workflow lying about its own outcome so that a side effect
   landed — and, firing on every `opened` / `synchronize` / `labeled` event across the fleet, it
@@ -339,7 +340,9 @@ Admin overrides with a stated reason written in the PR.**
   2026-09-01), burying the genuine CI failures the same mailbox carries. A filter would have
   hidden both. Four consequences worth writing down:
   - **The review-stage state is never `failure` or `error`, and never `success` while the label
-    is on.** Pending is the only state that blocks without lying. The one `failure` the gate
+    is on — with one explicit exception:** [the native Codex verdict](#a-second-path-the-native-codex-verdict-available-not-yet-the-default), a
+    completed review of the head SHA with no unresolved findings, publishes `success` with the label
+    still on. Pending is the only state that blocks without lying. The one `failure` the gate
     publishes is a true statement about the PR, not a stage still to run: a
     [closing keyword](#a-closing-keyword-fails-the-gate) in it. (Under the check-run design the
     same trap was `conclusion: neutral`, which GitHub counts as *passing* — a neutral gate would

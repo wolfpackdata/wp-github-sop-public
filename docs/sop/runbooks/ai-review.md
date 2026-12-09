@@ -187,17 +187,21 @@ gh pr comment <N> -R "$REPO" --body "Admin override: <reason>"
 ### 6. Merge and clean up
 
 **By this point `needs-ai-review` is already off** — `main-wolfpack` removed it when it submitted
-`APPROVE`. That is what turns the required check green and unblocks the button.
+`APPROVE`. That is what turns the required check green and unblocks the button. **The one
+exception:** on [the native Codex verdict](../10-ai-review.md#a-second-path-the-native-codex-verdict-available-not-yet-the-default)
+the label stays on and the check is green anyway — a completed, clean native review of the head
+SHA. Read the check, not the label, before merging.
 
 ```bash
-gh pr view <N> -R "$REPO" --json labels -q '.labels[].name'  # confirm: no needs-ai-review
+gh pr view <N> -R "$REPO" --json labels -q '.labels[].name'  # confirm: no needs-ai-review (native path: still on)
+gh pr view <N> -R "$REPO" --json statusCheckRollup -q '.statusCheckRollup[] | select(.context == "needs-ai-review must be clear") | .state'  # SUCCESS
 gh pr merge -R "$REPO" <N> --squash --delete-branch
 gh issue edit <M> -R "$REPO" --add-label fixed-on-develop    # every issue the PR delivered
 ```
 
 - **The implementer never removes `needs-ai-review`.** The label means *pending*, and taking it
-  off is the reviewer's act of saying the stage passed. If the reviewer posted with no open
-  P0/P1 but left the label on, the stage is incomplete — re-run the invocation rather than
+  off is the reviewer's act of saying the stage passed. If `main-wolfpack` posted with no open
+  P0/P1 but left the label on and the check still pending, the stage is incomplete — re-run the invocation rather than
   clearing it yourself. The Admin's written override is the only other way it comes off.
 - The rest of the merge is unchanged: squash, delete the branch, label the issues the PR
   [delivered](../03-issues-and-labels.md#what-a-merged-pr-delivers) — its branch number, or
