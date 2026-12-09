@@ -657,6 +657,66 @@ check_labels() {
   if [[ -z "$missing" ]]; then echo "Y"; else echo "missing: $missing"; fi
 }
 
+# --- Transient read failures: retry before reporting `?` (#145) ----------------------------
+#
+# Since #129 an unreadable file or endpoint is `?`, never a false `N`, and that stays true. But a
+# fleet run makes hundreds of reads, and every run since showed one or two `?` cells on different
+# repos that read cleanly on an immediate `--only <repo>` re-run: transient API failures, not
+# drift. Each one counted against the row and could hold the drift issue open.
+#
+# So every `gh` call in this script goes through `gh_read`, which re-runs a FAILED read up to
+# SOP_AUDIT_READ_ATTEMPTS times in total (default 3), sleeping SOP_AUDIT_READ_BACKOFF × attempt
+# seconds between tries (default 2, so 2 s then 4 s). Only a failure is retried, and never a
+# 404: a confirmed 404 is the ANSWER (absent), and retrying it would only slow the run down.
+# After the last attempt the original exit status and stderr pass through unchanged, so every
+# caller's own reading of them (`(HTTP 404)` → absent, anything else → `?`) works exactly as it
+# did. Each read that needed a retry is logged to the run log (stderr), with its retry count and
+# whether it recovered, and the sweep prints the run's total at the end.
+#
+# The script is read-only — every call is a GET — so re-running any of them is safe. The retry
+# log goes to fd 3, a copy of stderr, because callers such as `probe_path` capture the read's
+# own stderr (`2>&1`) to look for the HTTP code, and a log line there would corrupt it.
+SOP_AUDIT_READ_ATTEMPTS="${SOP_AUDIT_READ_ATTEMPTS:-3}"
+SOP_AUDIT_READ_BACKOFF="${SOP_AUDIT_READ_BACKOFF:-2}"
+GH_RETRY_TALLY=""   # set by the sweep to a temp file: one line per retried read
+exec 3>&2
+
+# _gh_backend — the real CLI. A seam, so `--self-test` can stand in a shim without a network.
+_gh_backend() { command gh "$@"; }
+
+# gh_read <gh args...> — `gh "$@"`, retried on a transient failure as described above.
+gh_read() {
+  local attempt=1 out status err had_e=0 what="$1 ${2:-}" a prev=""
+  for a in "$@"; do [[ "$prev" == "-R" ]] && what+=" -R $a"; prev="$a"; done
+  [[ $- == *e* ]] && had_e=1
+  set +e
+  err="$(mktemp)"
+  while :; do
+    out="$(_gh_backend "$@" 2>"$err")"
+    status=$?
+    if [[ $status -eq 0 ]] || grep -qF '(HTTP 404)' "$err" \
+       || (( attempt >= SOP_AUDIT_READ_ATTEMPTS )); then
+      break
+    fi
+    sleep $(( SOP_AUDIT_READ_BACKOFF * attempt ))
+    attempt=$((attempt + 1))
+  done
+  if (( attempt > 1 )); then
+    local retries=$((attempt - 1)) result="recovered"
+    [[ $status -eq 0 ]] || result="still unreadable — reported as ?"
+    printf '    read retried %d time(s), %s: gh %s\n' "$retries" "$result" "$what" >&3
+    [[ -n "$GH_RETRY_TALLY" ]] && printf '%d %s\n' "$retries" "$status" >> "$GH_RETRY_TALLY"
+  fi
+  cat "$err" >&2
+  rm -f "$err"
+  [[ -n "$out" ]] && printf '%s\n' "$out"
+  (( had_e )) && set -e
+  return "$status"
+}
+
+# Every call site below says `gh`; this makes each of them a retried read without editing them.
+gh() { gh_read "$@"; }
+
 # probe_path <repo> <ref> <path>  -> prints `yes` | `no` | `err`, and never conflates them.
 #
 # TRI-STATE, AND THAT IS THE WHOLE POINT (PR102-002, #128). The boolean this replaced returned
@@ -1308,7 +1368,8 @@ check_invariant() {
 # the real functions over a body deliberately built past 64 KiB, enough times that a
 # reintroduced pipeline fails here rather than in a fleet audit at 15:00 UTC on a Monday.
 #
-# Exit 0 all passed · 1 something failed. Writes nothing, calls nothing.
+# Exit 0 all passed · 1 something failed. Calls nothing; writes nothing but the temp files the
+# retry cases (2b, #145) use as a call counter, removed before it returns.
 run_self_test() {
   local pass=0 fail=0
 
@@ -1371,6 +1432,46 @@ run_self_test() {
   eq "an unreadable doc is ?, never N"             "?"                       "$(doc_state "" "$FETCH_UNREADABLE")"
   eq "a present doc is Y"                          "Y"                       "$(doc_state "$small_yes")"
   eq "a placeholder is flagged"                    "flagged"                 "$(doc_state "<REQUIRED — a description>")"
+
+  # 2b. Transient read failures are retried before they become `?` (#145). `_gh_backend` is
+  #     replaced by a shim that replays a script of outcomes — `fail` (no HTTP code, like a
+  #     dropped connection), `404`, `ok` or `true` — counting its calls in a temp file, because each
+  #     read runs in a subshell. No network; no sleeping (backoff 0); the temp dir is removed.
+  local shim_dir r_body r_st r_log
+  shim_dir="$(mktemp -d)"
+  shim_read() { # shim_read <outcomes...> -> runs fetch_file under the shim; sets r_body r_st r_log
+    printf '%s\n' "$@" > "$shim_dir/plan"; : > "$shim_dir/calls"; : > "$shim_dir/log"
+    _gh_backend() {
+      local n step; n=$(( $(wc -l < "$shim_dir/calls") + 1 )); echo x >> "$shim_dir/calls"
+      step="$(sed -n "${n}p" "$shim_dir/plan")"
+      case "$step" in
+        ok)   printf 'shim body\n' ;;
+        true) printf 'true\n' ;;   # what probe_path's --jq prints for a present file
+        404) echo 'gh: Not Found (HTTP 404)' >&2; return 1 ;;
+        *)   echo 'error connecting to api.github.com' >&2; return 1 ;;
+      esac
+    }
+    r_st=0
+    r_body="$(SOP_AUDIT_READ_BACKOFF=0 fetch_file o/r main CLAUDE.md 3>"$shim_dir/log")" || r_st=$?
+    r_log="$(<"$shim_dir/log")"
+  }
+  shim_read fail ok
+  eq "a read that fails once then succeeds is read, not ?"  "0 shim body" "$r_st $r_body"
+  eq "...after exactly one retry"                           "2" "$(wc -l < "$shim_dir/calls" | tr -d ' ')"
+  eq "...and the run log says so"                           "yes" \
+    "$([[ "$r_log" == *"read retried 1 time(s), recovered"* ]] && echo yes || echo no)"
+  shim_read 404 ok
+  eq "a 404 is the answer: absent, never retried"           "$FETCH_ABSENT 1" "$r_st $(wc -l < "$shim_dir/calls" | tr -d ' ')"
+  eq "...and leaves nothing in the run log"                 "" "$r_log"
+  shim_read fail fail fail ok
+  eq "three failures in a row are still unreadable (?)"     "$FETCH_UNREADABLE 3" "$r_st $(wc -l < "$shim_dir/calls" | tr -d ' ')"
+  eq "...and the run log says it did not recover"           "yes" \
+    "$([[ "$r_log" == *"read retried 2 time(s), still unreadable"* ]] && echo yes || echo no)"
+  printf '%s\n' fail true > "$shim_dir/plan"; : > "$shim_dir/calls"
+  eq "probe_path's captured stderr is not polluted by the retry log" "yes" \
+    "$(SOP_AUDIT_READ_BACKOFF=0 probe_path o/r main CLAUDE.md 3>/dev/null)"
+  rm -rf "$shim_dir"
+  _gh_backend() { command gh "$@"; }
 
   # 3. `delivered_from_pr` is the parser the fixed-on-develop workflow must agree with (#51), so
   #    its language is pinned here rather than only in prose — #197's fixtures, (a)–(j).
@@ -1504,6 +1605,12 @@ fi
 
 echo "SOP audit (read-only) — owner: $OWNER" >&2
 
+# The retry tally (#145): `gh_read` runs inside command substitutions, so a shell counter would
+# be lost with each subshell (the same reason as REVIEWER_REF_MEMO_DIR); a temp file is the
+# shared count. The trap keeps the memo dir's cleanup and adds this file to it.
+GH_RETRY_TALLY="$(mktemp)"
+trap 'rm -rf "$REVIEWER_REF_MEMO_DIR"; rm -f "$GH_RETRY_TALLY"' EXIT
+
 # `visibility` rides along because the workflow-carrier column cannot be judged without it
 # (PR112-001): the same file is correct in a private repo and broken in a public one. It costs
 # nothing — the same list call already runs — and it is read from the forge rather than guessed.
@@ -1578,6 +1685,15 @@ while read -r NAME DEFAULT VISIBILITY; do
 
   ROWS+=("| \`$REPO\` | \`$DEFAULT\` | $R_RULES | $R_LABELS | $R_CODEOWNERS | $R_TMPL | $R_CLAUDE | $R_AGENTS | $R_IGNORE | $R_AIREV | $R_GATE | $R_WFMODE | $R_REVIEWER | $R_INV |")
 done <<< "$REPO_LIST"
+
+# The run log says how many retries the run needed, and how many reads they did not save (#145).
+RETRIED_READS=0; RETRIES=0; UNRECOVERED=0
+while read -r n st; do
+  [[ -n "$n" ]] || continue
+  RETRIED_READS=$((RETRIED_READS + 1)); RETRIES=$((RETRIES + n))
+  [[ "$st" == "0" ]] || UNRECOVERED=$((UNRECOVERED + 1))
+done < "$GH_RETRY_TALLY"
+echo "  transient read retries: $RETRIES across $RETRIED_READS read(s); $UNRECOVERED still unreadable (shown as ?)" >&2
 
 render() {
   echo "# SOP audit — \`$OWNER\`"

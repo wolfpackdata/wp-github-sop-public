@@ -38,6 +38,12 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
   newest, since a later run really did supersede it. If its status never surfaces, the job still
   fails closed, with a message that names listing lag rather than a competing run. The fleet picks
   this up when the Admin moves `workflows-v1`.
+- **`sop-audit.sh` retries a transient read before it reports `?`** (#145). Every fleet run
+  showed one or two `?` cells, on different repos each time, that read cleanly on a re-run. Each
+  `gh` read now retries a failure (never a 404) up to three attempts with a 2 s / 4 s backoff
+  (`SOP_AUDIT_READ_ATTEMPTS`, `SOP_AUDIT_READ_BACKOFF`). The run log names each retried read
+  and prints the run's total. A read that still fails is `?`, as before. `--self-test` adds a
+  shim that fails once and then succeeds.
 - **`fixed-on-develop` labels only what a merged PR delivers** (#197, `critical`; rules the
   design question in #142). The labeller put every `Refs #N` in the verification queue, so a PR
   that only cited issues queued them as fixed — in `c491-evals`, PR #74 cited four unbuilt issues
