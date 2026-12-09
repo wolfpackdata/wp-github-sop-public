@@ -58,6 +58,11 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
   machine-scope toolchains on Windows, so reviews had silently gone static; topic 10 now points to
   the install rule and probe in wp-codex-init and the recording rule in wp-codex-sop
   (wolfpackdata/wp-codex-sop-public#50).
+- **The SetMaster 3 worked example no longer says the repo has no CI** (#196).
+  `docs/sop/examples/setmaster3.md` now names `ci.yml` and its `backend` / `frontend` jobs, what
+  deliberately stays local (e2e, the launcher check, the golden master), the repo-level `sm3-ci`
+  ruleset that makes both jobs required beside the org rulesets, and frames the PR body's local
+  verification as complementing CI.
 
 ## [1.5.0] - 2026-09-12
 

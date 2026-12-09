@@ -54,16 +54,28 @@ and per the precedence rule the repo's own `CLAUDE.md` is authoritative for that
 - **Solo repo — Ry self-merges without external review** (a risk-tiered PR still takes the
   AI Reviewer first — see [commits & PRs](../02-commits-and-prs.md)).
 - SetMaster 3 has a real build and test surface, so under
-  [commits & PRs](../02-commits-and-prs.md) it is exactly the kind of repo that **should carry
-  one inexpensive CI workflow on PRs into `develop`** as the reproducible gate. **It does not
-  have one yet** — today the local run below *is* the gate, and adding that workflow is
-  outstanding work.
-- A PR must be **verified locally before merge**, all green, with results **stated in the
-  PR body**:
-  - backend `pytest`
+  [commits & PRs](../02-commits-and-prs.md) it carries **one inexpensive CI workflow on PRs
+  into `develop`** as the reproducible gate: `.github/workflows/ci.yml` (private-repo #304), with
+  two jobs —
+  - `backend`: `pytest` on Python 3.14 against `release/requirements.txt` (the golden-master
+    tests skip on the runner, because their cache is machine-local by design);
+  - `frontend`: `npm run build` (typecheck + bundle) and `npm run test` (vitest).
+
+  Deliberately **not** in CI, because they are the expensive half: Playwright e2e, the launcher
+  smoke check, and the golden-master tests.
+- **Both CI jobs are required checks on `develop`** through a **repo-level** ruleset, `sm3-ci`,
+  which sits alongside the org rulesets (`sop-develop` contributes the AI-review gate context).
+  It is repo-level on purpose: the org rulesets cover every repo, and most repos have no
+  `backend`/`frontend` jobs — a repo-specific required check never goes into the org-wide
+  `sop-develop`. The required contexts on `develop` are therefore
+  `needs-ai-review must be clear`, `backend` and `frontend`.
+- **Local verification complements CI, it does not replace it.** A PR is still **verified
+  locally before merge**, all green, with results **stated in the PR body** — the CI jobs again
+  with the full local fixtures, plus what only runs locally:
+  - backend `pytest` (with the golden-master cache)
   - frontend `npm run build`
   - frontend `npm run test`
-  - `npm run e2e`
+  - `npm run e2e` (local only, not in CI)
 
 ## Versioning
 
