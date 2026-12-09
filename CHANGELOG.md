@@ -9,6 +9,12 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
 ## [Unreleased]
 
 ### Added
+- **Preflight checks git's own stored credential and the reviewer's account list** (#207).
+  Machine-setup step 3a (permanent) runs `gh auth setup-git`, checks Credential Manager /
+  Keychain for a `main-wolfpack` entry, and proves a push with `git push --dry-run`. Step 3b
+  (interim, until the reviewer credential is retired) requires the reviewer config to list only
+  `main-wolfpack`, warns against `gh auth logout` for the Admin under it, and ends the
+  PowerShell checks with a standalone `GH_CONFIG_DIR` reset. The checklist covers both.
 - **The AI-review gate fails a PR that uses a closing keyword** (#144). `publish-gate-status`
   reads the title, the body and (on a default-branch base) the commit messages live, and a
   closing keyword against an issue turns `needs-ai-review must be clear` to `failure`, label or

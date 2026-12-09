@@ -33,6 +33,58 @@ The whole SOP depends on `gh` resolving repos. If this is not working, nothing d
 will. On macOS, install it first — `brew install gh` (and make sure Homebrew is on the login
 shell's `PATH`, or `gh` will be missing from exactly the shell Claude uses).
 
+### 3a. Make git follow `gh`, and check git's own stored credential (permanent)
+
+`gh auth status` says which account **`gh`** uses. It says nothing about **git's** own
+credential store — Git Credential Manager on Windows, Keychain on macOS — which answers every
+HTTPS `git push`. The two can drift apart: `gh` resolves to `ryan-wolfpack` while git holds a
+different account for github.com, and then every push authenticates as that account. When that
+account is the triage-only reviewer, the push fails with
+`403 Write access to repository not granted` (#206).
+
+Point git at `gh`'s login, so there is one credential for github.com and nothing to drift:
+
+```
+gh auth setup-git
+```
+
+Then check that git's own store holds no reviewer entry.
+
+**PowerShell (Windows, Git Credential Manager):**
+
+```powershell
+git credential-manager github list
+```
+
+The output must not include `main-wolfpack`. If it does, remove that one entry with
+`git credential-manager github logout main-wolfpack`.
+
+**zsh/bash (macOS, Keychain):**
+
+```bash
+security find-internet-password -s github.com -a main-wolfpack
+```
+
+This must fail with `The specified item could not be found in the keychain.` If it finds an
+entry instead, delete that one entry with
+`security delete-internet-password -s github.com -a main-wolfpack`.
+
+Finally, prove a push authenticates as you. Run this from a clone made in step 4 (come back to
+it after step 4 on a new box). It is a dry run, so nothing is pushed:
+
+```
+git -C <path>/wp-github-sop push --dry-run origin develop
+```
+
+It must end in `Everything up-to-date` (or list what it would push). A `403` here means git is
+still using the wrong account.
+
+### 3b. The reviewer's identity (interim, Codex boxes only)
+
+> **Interim.** This check and the reviewer config directory it reads go away when the
+> `main-wolfpack` reviewer credential is retired at cutover (wolfpackdata/wp-core#5, plan row
+> 11). Step 3a stays.
+
 If this box also runs Codex, the AI Reviewer's identity resolves the same way from its own
 config directory — but not yet: `Install-ReviewerToken.ps1` needs the `review` profile
 installed first, which is a prompt 4 step (step 6 below), so this check isn't runnable until
@@ -54,6 +106,41 @@ GH_CONFIG_DIR=~/.codex/gh-reviewer gh api user --jq .login
 Both must print `main-wolfpack`. Two accounts, two config directories, checked the same way —
 that pairing is the whole point: `ryan-wolfpack` is you, `main-wolfpack` is the reviewer, and
 neither check should ever return the other's login.
+
+**The reviewer's config must hold only the reviewer.** It can resolve to `main-wolfpack` and
+still hold tokens for other accounts, the Admin's included, and the sandboxed reviewer could
+then switch to them. List every account it holds:
+
+**PowerShell:**
+
+```powershell
+$env:GH_CONFIG_DIR = "$HOME\.codex\gh-reviewer"; gh auth status; Remove-Item Env:\GH_CONFIG_DIR
+```
+
+**zsh/bash:**
+
+```bash
+GH_CONFIG_DIR=~/.codex/gh-reviewer gh auth status
+```
+
+It must list **only** `main-wolfpack`. If another account appears, remove that account's block
+from `hosts.yml` in the reviewer's config directory **by editing the file**. Do **not** run
+`gh auth logout -u <your login>` under the reviewer config: your login's token lives in the
+system keyring, which both configs share, so that logout also deletes the token your own `gh`
+uses.
+
+**Close the PowerShell checks with a standalone reset.** If the trailing
+`Remove-Item Env:\GH_CONFIG_DIR` in a one-liner above does not run (a double paste, or an
+earlier command that failed), the shell stays pointed at the reviewer and every later `gh`
+command acts as `main-wolfpack`. So finish with these two commands on their own lines:
+
+```powershell
+Remove-Item Env:\GH_CONFIG_DIR -ErrorAction SilentlyContinue
+gh api user --jq .login
+```
+
+The second must print `ryan-wolfpack`. (The zsh/bash form sets the variable for one command
+only, so it cannot leak.)
 
 ## 4. Repos cloned
 
@@ -127,12 +214,19 @@ doesn't have that escape hatch yet.
 - [ ] Claude Code installed, signed in, **credentials not copied**
 - [ ] `git config` name + email set
 - [ ] `gh auth status` clean, shows your login (`ryan-wolfpack`); `gh api orgs/wolfpackdata` returns the org
+- [ ] `gh auth setup-git` run; git's credential store (Credential Manager / Keychain) holds no
+      `main-wolfpack` entry; `git push --dry-run origin develop` from a clone succeeds (step 3a)
 - [ ] `wp-github-sop` cloned, on `develop`, current
 - [ ] `wp-notion-team` cloned, on `develop`, current
 - [ ] A browser window signed in to Notion as `main@` (incognito optional)
 - [ ] **Codex leg, if this box runs Codex:** Codex installed and signed in; `wp-codex-init` +
       `wp-codex-sop` cloned, on `develop`, current; the **default** browser signed in to Notion
       as `main@`; the reviewer PAT **value** on hand (installed later, in prompt 4 — not now)
+- [ ] **Codex leg, interim until the reviewer credential is retired, after prompt 4:** the
+      reviewer config resolves to `main-wolfpack` and `gh auth status` under it lists **only**
+      `main-wolfpack` (extra accounts removed by editing `hosts.yml`, never by `gh auth logout`);
+      the standalone `Remove-Item Env:\GH_CONFIG_DIR` + `gh api user --jq .login` prints
+      `ryan-wolfpack` (step 3b)
 
 Then start [`prompt-1-wire-up.md`](prompt-1-wire-up.md), and — if this box runs Codex —
 [`prompt-4-codex.md`](prompt-4-codex.md) after prompt 3.
