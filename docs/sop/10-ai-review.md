@@ -325,7 +325,8 @@ Admin overrides with a stated reason written in the PR.**
   comes off. **It gates on the label, not on the findings:** the check cannot read
   `findings.json`, and saying otherwise would overstate it. Taking the label off is the deliberate
   act that says the stage is done, and it is the role honouring the rule below that decides
-  whether it *is* done.
+  whether it *is* done. The one verdict it does read is the native Codex review's, pinned to the
+  head SHA ([the second path](#a-second-path-the-native-codex-verdict-available-not-yet-the-default)).
 - **Pending, never failed — and the difference is not cosmetic** (#97). The workflow's job
   concludes `success` unless the PR uses a
   [closing keyword](#a-closing-keyword-fails-the-gate); the gate state lives in a **commit status** it publishes against
@@ -426,8 +427,49 @@ Admin overrides with a stated reason written in the PR.**
 - **P2 and P3 never block** (see ["Review passed"](#review-passed)).
 - **Exactly one named exception exists to the stage itself** — [the byte-identical fan-out
   carve-out](#the-byte-identical-fan-out-carve-out) below, where the review being cited already
-  happened on those exact bytes. It is an *inherited* review, not a waived one, and it is the only
-  path other than the Admin's written override.
+  happened on those exact bytes. It is an *inherited* review, not a waived one. Besides it and
+  the Admin's written override, the one other way the gate opens is [the native Codex
+  verdict](#a-second-path-the-native-codex-verdict-available-not-yet-the-default) below — which is
+  a review, not an exception to one.
+
+### A second path: the native Codex verdict (available, not yet the default)
+
+**The gate can also clear on the native Codex GitHub review, additively** (#209). Nothing above
+changes: the label path (`main-wolfpack` removes `needs-ai-review` on `APPROVE`) and the Admin's
+written override keep working exactly as written, and they stay the **default** until the cutover
+in wolfpackdata/wp-core `docs/CLOUD-ARCHITECTURE.md`; dropping `main-wolfpack` is a separate change
+(#214).
+
+For a PR carrying `needs-ai-review`, the gate also reads the `chatgpt-codex-connector` app's
+summary comment, whose hidden `<!-- codex-review-state:v1 {...} -->` marker was measured in
+wolfpackdata/wp-codex-sop-public#61, and publishes `success` when **all four** hold:
+
+1. the comment is the app's — `user.type == Bot` **and** `performed_via_github_app.slug ==
+   chatgpt-codex-connector` (anyone can type the marker; only the app can post as the app);
+2. `code_review.status == completed`;
+3. `code_review.commit_sha` equals the PR head SHA;
+4. `code_review.has_unresolved_findings` is `false`.
+
+Anything else leaves the status **pending**: no app comment, an unparseable or unknown-version
+marker, two app comments that disagree, or a failed read. **A PR that changes any `AGENTS.md`
+(or adds or removes a `Code Review Rules` heading) never clears on this path** — Codex reads its
+rules from the PR head, so such a PR takes the label path or the Admin. That is wider than "edits
+the section" on purpose: narrowing it needs the file contents, which no carrier's token can read.
+
+- **The label stays on.** A native clear turns the status green without anyone removing the
+  label, and the gate job never writes it: its token can read the PR and nothing more. Because
+  the label stays, **every push makes the review stale** and the gate drops back to pending —
+  and the native review does **not** re-run on a push. Comment `@codex review` after each fix
+  push.
+- **Review threads are not part of it.** The app does not resolve its own threads; the
+  implementer resolves them when answering, and the gate does not read them.
+- **The parser lives in the workflow** and is exercised by
+  [`scripts/check-codex-verdict.py`](../../scripts/check-codex-verdict.py) `--self-test` on
+  every pull request; `--pr <owner/repo> <N>` runs it against a live PR.
+- **Carriers need `issue_comment: [created, edited, deleted]`** so the gate re-reads the verdict
+  when the app edits its comment. A carrier without it still reads the verdict on every
+  `pull_request` event, so it fails closed — the clear simply waits for the next push or label
+  change. GitHub runs `issue_comment` workflows from the default branch's copy of the carrier.
 
 ### How the required context resolves — the newest status wins
 

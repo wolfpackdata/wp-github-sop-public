@@ -65,6 +65,8 @@
 #      the same shape: `conclusion: neutral` counts as PASSING, so it was never used either.
 #      The ONE `failure` is a closing keyword in the PR (#144): that is a true statement about
 #      the PR, not a review still to come, so it is reported as one and the job fails with it.
+#      The ONE `success` with the label on is the native Codex path (#209): the review the label
+#      waits for has run, at the head SHA, and is clean — see the codex-verdict block below.
 #   4. The check is keyed to `github.event.pull_request.head.sha`, never `github.sha` — on a
 #      `pull_request` event `github.sha` is the ephemeral merge commit, and a check keyed to it
 #      never satisfies the ruleset, which evaluates the head SHA. Under a stub the `github`
@@ -74,6 +76,10 @@
 #      push, so removing the label would leave a stale pending check and the only way to open the
 #      gate would be an empty commit. Without `edited` (#144) a closing keyword written into the
 #      title or body after the last push would never be scanned. That list lives in the CALLERS.
+#      `issue_comment: [created, edited, deleted]` (#209) is the native-review trigger: the Codex
+#      app edits its one summary comment in place when a review finishes, and without it a clean
+#      native verdict would sit unread until the next push or label change. A carrier without it
+#      still evaluates the native verdict on every `pull_request` event, so it fails closed.
 #   6. LAST-EVENT SAFETY is two mechanisms, and it takes both (PR99-001). Runs for one PR overlap
 #      routinely and GitHub guarantees no ordering, so two racing runs can land the OLDER event's
 #      verdict last — and that failure is not symmetric: the losing order publishes `success`
@@ -105,7 +111,9 @@
 #
 # It gates on the LABEL, not the findings: nothing here reads findings.json, which lives in a
 # git-ignored run folder on someone's machine. The severity judgement stays with the roles, which
-# makes the stage impossible to skip silently — and is why this is not a model hook.
+# makes the stage impossible to skip silently — and is why this is not a model hook. The one
+# verdict it does read is the native Codex review's machine-readable state (#209), which lives
+# on the PR itself, is posted by an app identity no session holds, and is pinned to a SHA.
 
 name: AI review gate (reusable)
 
@@ -143,10 +151,24 @@ on:
 
 jobs:
   publish-gate-status:
-    # UNCONDITIONAL, deliberately. There is no `if:` on this job, because a job GitHub reports as
-    # `skipped` is a job that never publishes anything — and the whole point is that the required
-    # context exists, and carries the right state, on every one of the six trigger events. The
-    # label branch lives INSIDE the step below.
+    # UNCONDITIONAL ON EVERY PULL_REQUEST EVENT, deliberately. A job GitHub reports as `skipped`
+    # is a job that never publishes anything — and the whole point is that the required context
+    # exists, and carries the right state, on every one of the six `pull_request` trigger events.
+    # The label branch lives INSIDE the step below.
+    #
+    # THE ONE FILTER IS ON `issue_comment` (#209), and it can never skip a `pull_request` run: the
+    # first clause is true for every one of them. A carrier that also listens to `issue_comment`
+    # does so for ONE reason — the native Codex review keeps a single summary comment per PR and
+    # EDITS it in place when a review finishes, and nothing else tells the gate the verdict moved.
+    # Every other comment (a human's, a comment on a plain issue) would start a runner to recompute
+    # a verdict it cannot change, so it is filtered here. The login is used to decide whether to
+    # RUN, never whom to TRUST: the step below re-reads every comment and trusts only
+    # `user.type == Bot` plus `performed_via_github_app.slug`. A filter that missed a real edit
+    # fails closed — the status keeps its last state until the next event.
+    if: >-
+      github.event_name != 'issue_comment'
+      || (github.event.issue.pull_request
+      && github.event.comment.user.login == 'chatgpt-codex-connector[bot]')
     #
     # This name is NOT the required context — `needs-ai-review must be clear` is, and it is
     # published as a COMMIT STATUS. Renaming this job is safe; renaming the context is not.
@@ -177,8 +199,12 @@ jobs:
     # `cancel-in-progress: false` is deliberate — cancelling a run mid-write is exactly the torn state
     # being designed out; GitHub already collapses the queue to the newest pending run, which is the
     # one whose view of the labels is freshest.
+    # On an `issue_comment` event there is no `pull_request` object and the PR number is
+    # `issue.number` (#209). The fallback is what keeps a comment-triggered run in the SAME group
+    # as the PR's `pull_request` runs; without it every such run would share one empty-numbered
+    # group across the repository and race the PR's own runs unserialized.
     concurrency:
-      group: ai-review-gate-pr-${{ github.event.pull_request.number }}
+      group: ai-review-gate-pr-${{ github.event.pull_request.number || github.event.issue.number }}
       cancel-in-progress: false
 
     runs-on: ubuntu-latest
@@ -188,12 +214,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          # `issue.number` on an `issue_comment` event (#209), where there is no `pull_request`.
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          # Both EMPTY on an `issue_comment` event: the step resolves them from the live PR below.
+          # On a `pull_request` event they come from the payload exactly as before (point 4).
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           # The event payload's own view of the labels — kept only to be logged beside the live
           # read below, so a disagreement between them is visible in the run log.
-          LABEL_IN_PAYLOAD: ${{ contains(github.event.pull_request.labels.*.name, 'needs-ai-review') }}
+          LABEL_IN_PAYLOAD: ${{ contains(github.event.pull_request.labels.*.name, 'needs-ai-review') || contains(github.event.issue.labels.*.name, 'needs-ai-review') }}
         run: |
           set -euo pipefail
 
@@ -203,8 +232,30 @@ jobs:
           # the gate says something surprising, and a commit status carries no summary of its own.
           TARGET_URL="$GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
 
-          if [ "$HEAD_REPO" != "$REPO" ]; then
+          fork_refusal() {
             echo "::error title=Fork pull request - the gate cannot publish::This pull request comes from $HEAD_REPO, so GitHub issued a read-only token and the status '$CONTEXT' cannot be published. The required context stays expected-and-never-reported and the merge is blocked - fail-closed and correct. Push the branch to $REPO and open the pull request from there. See docs/sop/10-ai-review.md."
+            exit 1
+          }
+          if [ -n "$HEAD_REPO" ] && [ "$HEAD_REPO" != "$REPO" ]; then
+            fork_refusal
+          fi
+
+          # The PR, read LIVE. Fetched into a variable, never inside a process substitution, so a
+          # failed read stops the job under `set -e` instead of passing as an empty PR.
+          PR_JSON="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
+          # An `issue_comment` event carries no head (#209): resolve it from the PR as it is NOW,
+          # which is also the SHA the ruleset evaluates. A comment-triggered run on a fork PR
+          # would hold a write token (the event runs in the base repository), so the fork rule is
+          # re-applied here rather than silently relaxed for that one event.
+          if [ -z "$HEAD_SHA" ]; then
+            HEAD_SHA="$(jq -r '.head.sha // empty' <<<"$PR_JSON")"
+          fi
+          if [ -z "$HEAD_REPO" ]; then
+            HEAD_REPO="$(jq -r '.head.repo.full_name // empty' <<<"$PR_JSON")"
+            [ "$HEAD_REPO" = "$REPO" ] || fork_refusal
+          fi
+          if [ -z "$HEAD_SHA" ]; then
+            echo "::error title=No head SHA::Could not resolve the head SHA of $REPO#$PR_NUMBER, so there is no commit to publish '$CONTEXT' on. Failing closed."
             exit 1
           fi
 
@@ -248,9 +299,8 @@ jobs:
               KEYWORD_HITS+="$where line ${hit%%:*}: ${hit#*:}"$'\n'
             done < <(tr -d '\r' | closing_keyword_hits)
           }
-          # Fetched into variables first, never inside a process substitution, so a failed read
-          # stops the job under `set -e` instead of passing as "no keywords".
-          PR_JSON="$(gh api "repos/$REPO/pulls/$PR_NUMBER")"
+          # Read into variables first (PR_JSON above), never inside a process substitution, so a
+          # failed read stops the job under `set -e` instead of passing as "no keywords".
           BASE_REF="$(jq -r '.base.ref' <<<"$PR_JSON")"
           DEFAULT_BRANCH="$(jq -r '.base.repo.default_branch' <<<"$PR_JSON")"
           add_keyword_hits 'title' < <(jq -r '.title // ""' <<<"$PR_JSON")
@@ -267,6 +317,172 @@ jobs:
             COMMITS_SCANNED='yes'
           fi
 
+          # THE NATIVE CODEX VERDICT (#209) — a SECOND way for a labelled PR to clear, ADDITIVE.
+          # The first way is unchanged: the label comes off (`main-wolfpack` on APPROVE, or the
+          # Admin with a written override) and the branch below that reads "no label" opens the
+          # gate. This one reads the native Codex GitHub review instead — the
+          # `chatgpt-codex-connector` app's single summary comment, which carries a hidden
+          # `<!-- codex-review-state:v1 {...} -->` marker and is edited in place on every review
+          # (the contract measured in wolfpackdata/wp-codex-sop-public#61). It clears ONLY when all hold:
+          #   1. the comment is the app's: `user.type == Bot` AND `performed_via_github_app.slug ==
+          #      chatgpt-codex-connector`. Anyone can TYPE the marker; only the app can post AS it.
+          #      The login string alone is never trusted.
+          #   2. `code_review.status == completed`;
+          #   3. `code_review.commit_sha` == this run's head SHA — a push makes it stale, and the
+          #      native review does NOT re-run on a push (`@codex review` re-runs it);
+          #   4. `code_review.has_unresolved_findings` is literally `false`.
+          # It fails CLOSED on: no app comment, an unparseable or unknown-version marker, more
+          # than one app comment and they disagree, and any read that fails. And it never clears
+          # a PR that may edit the rules Codex reviews BY: Codex reads `## Code Review Rules` from
+          # the PR HEAD's AGENTS.md, so a PR could weaken its own review. Any change to an
+          # `AGENTS.md` / `AGENTS.override.md` (or a changed line that is a `Code Review Rules`
+          # heading) takes the Admin path only. That is a SUPERSET of "edits the section", on
+          # purpose: proving a change sits outside the section needs the file contents, which
+          # needs `contents: read` — a grant no carrier gives today, and asking for it in a
+          # called job would fail every run of every stub that does not grant it.
+          #
+          # IT NEVER TOUCHES THE LABEL. A native clear publishes `success` with `needs-ai-review`
+          # still on the PR. The gate job keeps a read-only PR token (it cannot write its own
+          # input), and the label keeps meaning "this PR is risk-tiered" — so the next PUSH, with a
+          # new head SHA and a now-stale review, drops the gate straight back to pending until a
+          # fresh native review lands. A removed label would have cleared every later push too.
+          #
+          # The parser between the two markers is extracted and exercised, byte for byte, by
+          # `scripts/check-codex-verdict.py --self-test` in wp-github-sop. Keep it self-contained.
+          # >>> codex-verdict
+          codex_verdict() {
+            python3 - "$@" <<'CODEX_VERDICT_PY'
+          import json, re, sys
+
+          APP_SLUG = 'chatgpt-codex-connector'
+          KNOWN_VERSIONS = ('v1',)
+          MARKER_KEY = 'codex-review-state:'
+          MARKER_RE = re.compile(r'<!--\s*codex-review-state:([^\s{]*)\s*(.*?)\s*-->', re.S)
+          AGENTS_RE = re.compile(r'(^|/)agents(\.override)?\.md$', re.I)
+          RULES_HEADING_RE = re.compile(r'^[+-]\s*#{1,6}\s*code\s+review\s+rules\b', re.I)
+
+          def load_stream(path):
+              # `gh api --paginate` prints one JSON array per page, back to back.
+              with open(path, encoding='utf-8') as f:
+                  text = f.read()
+              dec, i, out = json.JSONDecoder(), 0, []
+              while True:
+                  while i < len(text) and text[i].isspace():
+                      i += 1
+                  if i >= len(text):
+                      return out
+                  val, i = dec.raw_decode(text, i)
+                  if not isinstance(val, list):
+                      raise ValueError('not a JSON array')
+                  out.extend(val)
+
+          def parse_marker(cid, body):
+              found = MARKER_RE.findall(body)
+              if len(found) != 1 or body.count(MARKER_KEY) != 1:
+                  return None, 'app comment %s carries %d parseable state marker(s) for %d marker key(s)' % (cid, len(found), body.count(MARKER_KEY))
+              version, payload = found[0]
+              if version not in KNOWN_VERSIONS:
+                  return None, 'app comment %s uses unknown marker version %r' % (cid, version)
+              try:
+                  data = json.loads(payload)
+              except ValueError:
+                  return None, 'app comment %s has an unparseable %s marker' % (cid, version)
+              review = data.get('code_review') if isinstance(data, dict) else None
+              if not isinstance(review, dict):
+                  return None, 'app comment %s has no code_review object' % cid
+              return (review.get('status'), review.get('commit_sha'), review.get('has_unresolved_findings')), None
+
+          def review_verdict(head, comments):
+              states, forged = [], 0
+              for c in comments:
+                  body = (c or {}).get('body') or ''
+                  if MARKER_KEY not in body:
+                      continue
+                  user = c.get('user') or {}
+                  app = c.get('performed_via_github_app') or {}
+                  if user.get('type') != 'Bot' or app.get('slug') != APP_SLUG:
+                      forged += 1
+                      continue
+                  state, err = parse_marker(c.get('id'), body)
+                  if err:
+                      return 'not-clear', err + ' - failing closed', forged
+                  states.append(state)
+              if not states:
+                  why = 'no review summary comment from the %s app' % APP_SLUG
+                  if forged:
+                      why += ' (%d comment(s) carry the marker but are not the app - ignored)' % forged
+                  return 'not-clear', why, forged
+              if len(set(json.dumps(s) for s in states)) > 1:
+                  return 'not-clear', '%d app summary comments disagree - failing closed' % len(states), forged
+              status, sha, unresolved = states[0]
+              if status != 'completed':
+                  return 'not-clear', 'native review status is %r, not completed' % (status,), forged
+              if not isinstance(sha, str) or not head or sha.lower() != head.lower():
+                  return 'not-clear', 'native review is of %s, not the head %s - stale until @codex review re-runs it' % (str(sha)[:7], head[:7]), forged
+              if unresolved is not False:
+                  return 'not-clear', 'native review at the head has unresolved findings (has_unresolved_findings=%s)' % json.dumps(unresolved), forged
+              return 'clear', 'clean native Codex review at the head %s' % head[:7], forged
+
+          def rules_edit(files, changed):
+              if changed >= 0 and len(files) < changed:
+                  return True, 'only %d of %d changed files could be listed' % (len(files), changed)
+              for f in files:
+                  f = f or {}
+                  for name in (f.get('filename'), f.get('previous_filename')):
+                      if name and AGENTS_RE.search(name):
+                          return True, 'it changes %s, which can carry the Code Review Rules' % name
+                  for line in (f.get('patch') or '').splitlines():
+                      if RULES_HEADING_RE.search(line):
+                          return True, 'it edits a Code Review Rules heading in %s' % f.get('filename')
+              return False, 'no AGENTS.md or Code Review Rules change'
+
+          def main(argv):
+              head = argv[1] if len(argv) > 1 else ''
+              try:
+                  changed = int(argv[4])
+              except (IndexError, ValueError):
+                  changed = -1
+              try:
+                  verdict, reason, forged = review_verdict(head, load_stream(argv[2]))
+              except Exception as e:
+                  verdict, reason, forged = 'not-clear', 'could not read the PR comments (%s) - failing closed' % type(e).__name__, 0
+              try:
+                  rules, rules_reason = rules_edit(load_stream(argv[3]), changed)
+              except Exception as e:
+                  rules, rules_reason = True, 'could not read the PR file list (%s), so it may edit the rules' % type(e).__name__
+              if verdict == 'clear' and rules:
+                  verdict = 'not-clear'
+                  reason = 'native review is clean but ' + rules_reason + ' - Admin path only'
+              for key, val in (('verdict', verdict), ('reason', reason), ('rules_edit', 'true' if rules else 'false'), ('rules_reason', rules_reason), ('forged', forged)):
+                  print('%s=%s' % (key, ' '.join(str(val).split())))
+              return 0
+
+          sys.exit(main(sys.argv))
+          CODEX_VERDICT_PY
+          }
+          # <<< codex-verdict
+
+          NATIVE_VERDICT='not-evaluated'
+          NATIVE_REASON='no needs-ai-review label, so the native verdict is not needed'
+          NATIVE_RULES='n/a'
+          if [ "$LABEL_PRESENT" = 'true' ]; then
+            NATIVE_DIR="$(mktemp -d)"
+            # A failed read writes `null`, which the parser rejects: it fails CLOSED to pending
+            # rather than stopping the job, which would leave an earlier `success` standing.
+            gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
+              > "$NATIVE_DIR/comments.json" || echo null > "$NATIVE_DIR/comments.json"
+            gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
+              > "$NATIVE_DIR/files.json" || echo null > "$NATIVE_DIR/files.json"
+            CHANGED_FILES="$(jq -r '.changed_files // -1' <<<"$PR_JSON")"
+            NATIVE_OUT="$(codex_verdict "$HEAD_SHA" "$NATIVE_DIR/comments.json" "$NATIVE_DIR/files.json" "$CHANGED_FILES")" \
+              || NATIVE_OUT=$'verdict=not-clear\nreason=the native verdict parser failed - failing closed'
+            NATIVE_VERDICT="$(sed -n 's/^verdict=//p' <<<"$NATIVE_OUT" | head -n 1)"
+            NATIVE_REASON="$(sed -n 's/^reason=//p' <<<"$NATIVE_OUT" | head -n 1)"
+            NATIVE_RULES="$(sed -n 's/^rules_edit=//p' <<<"$NATIVE_OUT" | head -n 1)"
+            [ "$NATIVE_VERDICT" = 'clear' ] || NATIVE_VERDICT='not-clear'
+            echo "native Codex verdict: $NATIVE_VERDICT - ${NATIVE_REASON:-<no reason>}"
+          fi
+
           if [ -n "$KEYWORD_HITS" ]; then
             # FAILURE: the one state point 3 allows besides pending and success.
             WANT_STATE='failure'
@@ -277,10 +493,16 @@ jobs:
               hit="${hit//'%'/%25}"
               echo "::error title=Closing keyword in the pull request::$hit - GitHub would close that issue at merge, and the SOP keeps issues open until they are verified. Reword it as Refs #N (docs/sop/02-commits-and-prs.md)."
             done <<<"$KEYWORD_HITS"
+          elif [ "$LABEL_PRESENT" = 'true' ] && [ "$NATIVE_VERDICT" = 'clear' ]; then
+            # SUCCESS WITH THE LABEL ON — the native path (#209), and the one case where point 3's
+            # "never success while the label is on" is relaxed: the review it waits for HAS run,
+            # at these exact bytes, and came back clean. The label stays; see the block above.
+            WANT_STATE='success'
+            DESCRIPTION="Native Codex review clean at ${HEAD_SHA:0:7} - the AI review stage is clear"
           elif [ "$LABEL_PRESENT" = 'true' ]; then
             # PENDING: `state: pending`. Never `failure` or `error` — see point 3.
             WANT_STATE='pending'
-            DESCRIPTION='AI review pending - main-wolfpack removes the label on APPROVE'
+            DESCRIPTION='AI review pending - main-wolfpack APPROVE, or a clean native Codex review of the head'
           else
             WANT_STATE='success'
             DESCRIPTION='No needs-ai-review label - the AI review stage is clear'
@@ -362,6 +584,8 @@ jobs:
             echo "| newest status for this context | \`${NEWEST_ID:-<none>}\` -> \`${NEWEST_STATE:-<none>}\` |"
             echo "| combined state for the commit | \`${COMBINED:-<none>}\` |"
             echo "| commit messages scanned for closing keywords | $COMMITS_SCANNED |"
+            echo "| native Codex verdict | \`$NATIVE_VERDICT\` - $NATIVE_REASON |"
+            echo "| PR may edit the Code Review Rules | \`$NATIVE_RULES\` |"
             echo
             if [ "$WANT_STATE" = 'failure' ]; then
               echo "This pull request uses a closing keyword, so the gate **fails** until it is reworded."
@@ -378,8 +602,15 @@ jobs:
               echo "This pull request carries \`needs-ai-review\`, so the AI-review stage is still open."
               echo "The context stays **pending** rather than failing: a pending required check blocks the"
               echo "merge exactly as a failing one does, and it makes no false statement about the run."
-              echo "\`main-wolfpack\` removes the label when it submits an APPROVE verdict; a written Admin"
-              echo "override in the pull request is the only other path. See docs/sop/10-ai-review.md in"
+              echo "\`main-wolfpack\` removes the label when it submits an APPROVE verdict, or a clean native"
+              echo "Codex review of this exact head SHA clears the stage with the label on (comment"
+              echo "\`@codex review\` after a push - it does not re-run by itself); a written Admin override"
+              echo "in the pull request is the remaining path. See docs/sop/10-ai-review.md in"
+              echo "wolfpackdata/wp-github-sop-public."
+            elif [ "$LABEL_PRESENT" = 'true' ]; then
+              echo "This pull request carries \`needs-ai-review\` and the native Codex review of this exact"
+              echo "head SHA is clean, so the gate is open with the label still on. A push makes that review"
+              echo "stale and returns the gate to pending. See docs/sop/10-ai-review.md in"
               echo "wolfpackdata/wp-github-sop-public."
             else
               echo "No \`needs-ai-review\` label on this pull request - the gate is open."

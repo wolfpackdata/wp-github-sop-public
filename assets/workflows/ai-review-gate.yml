@@ -18,7 +18,9 @@
 #     trigger list. Without `labeled` / `unlabeled` the check only re-evaluates on a push, so
 #     removing the label would leave a stale pending check and the only way to open the gate
 #     would be an empty commit. Without `edited` a closing keyword written into the title or
-#     body after the last push is never scanned (#144).
+#     body after the last push is never scanned (#144). `issue_comment: [created, edited,
+#     deleted]` (#209) re-evaluates the gate when the native Codex review edits its summary
+#     comment; without it a clean native verdict is read only at the next push or label change.
 #   * `statuses: write` — publishes the commit status that IS the required context. It replaced
 #     `checks: write` in #122: a check run belongs to a check suite the API cannot choose, so from
 #     the second workflow run onward the gate's own newest run published nothing the ruleset could
@@ -60,6 +62,8 @@ name: AI review gate
 on:
   pull_request:
     types: [opened, reopened, synchronize, labeled, unlabeled, edited]
+  issue_comment:
+    types: [created, edited, deleted]
 
 permissions:
   statuses: write

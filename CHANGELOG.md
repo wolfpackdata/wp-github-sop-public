@@ -9,6 +9,19 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
 ## [Unreleased]
 
 ### Added
+- **The AI-review gate can clear on the native Codex review, additively** (#209). For a PR
+  carrying `needs-ai-review`, `publish-gate-status` also reads the `chatgpt-codex-connector`
+  app's summary comment (`codex-review-state:v1`, measured in wolfpackdata/wp-codex-sop-public#61) and
+  publishes `success`, with the label left on, when the app posted it (`user.type` and
+  `performed_via_github_app.slug`), the review is `completed`, its `commit_sha` is the head SHA
+  and `has_unresolved_findings` is `false`. It stays pending on no comment, an unparseable or
+  unknown-version marker, disagreeing app comments, a stale SHA, a failed read, or a PR that
+  changes any `AGENTS.md`. The label path and the Admin override are unchanged and stay the
+  default until cutover (#214 drops `main-wolfpack`). The callers gain `issue_comment: [created,
+  edited, deleted]`; the parser lives inside the workflow and
+  `scripts/check-codex-verdict.py --self-test` runs its fixtures against that exact block on
+  every pull request. Topic 10 describes the second path (`R-10-163`). The fleet picks it up
+  when the Admin moves `workflows-v1`; the trigger needs a carrier sweep.
 - **Preflight checks git's own stored credential and the reviewer's account list** (#207).
   Machine-setup step 3a (permanent) runs `gh auth setup-git`, checks Credential Manager /
   Keychain for a `main-wolfpack` entry, and proves a push with `git push --dry-run`. Step 3b

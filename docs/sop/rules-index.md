@@ -13,7 +13,7 @@ and prompts do not count as enforcement here. A mechanism is credited only when 
 states; a row that bundles an enforced clause with discipline is split or marked `unenforced`. Where two rulesets
 enforce the same rule on their two branches, both are named. The [Unenforced](#unenforced) list at the end is derived from the table.
 
-Rows: **700** — ruleset 49 · CODEOWNERS 10 · workflow 40 · script 86 · unenforced 515. R-11 rows added by hand (#204). Hand-built for v1.5.0 (#166); no generator yet.
+Rows: **701** — ruleset 49 · CODEOWNERS 10 · workflow 41 · script 86 · unenforced 515. R-11 rows added by hand (#204). Hand-built for v1.5.0 (#166); no generator yet.
 
 ## Index
 
@@ -407,8 +407,9 @@ Rows: **700** — ruleset 49 · CODEOWNERS 10 · workflow 40 · script 86 · une
 | `R-10-052` | `APPROVE` is the verdict and "review passed" is the merge condition; removing the label asserts the verdict, not the P2 dispositions. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | unenforced |
 | `R-10-053` | The label comes off only on `APPROVE`, and only `main-wolfpack` takes it off; after `REQUEST_CHANGES` the implementer fixes, pushes, posts dispositions and re-requests, and never removes it. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | unenforced |
 | `R-10-054` | The reviewer's `APPROVE` is a stage verdict that never satisfies the `main` ruleset and is not the Admin's approval. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | CODEOWNERS — `.github/CODEOWNERS` |
-| `R-10-055` | The required status check `needs-ai-review must be clear` stays pending while the label is on and gates on the label, never on the findings. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | workflow — `ai-review-gate.yml` |
+| `R-10-055` | The required status check `needs-ai-review must be clear` stays pending while the label is on and gates on the label, never on the findings — except the native Codex verdict (`R-10-163`). | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | workflow — `ai-review-gate.yml` |
 | `R-10-056` | The gate's job concludes `success` unless the PR uses a closing keyword; the review-stage state is a commit status on the head SHA — `pending` while the label is on, `success` once it is off, never `failure` or `error`. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | workflow — `ai-review-gate.yml` |
+| `R-10-163` | On a PR carrying `needs-ai-review`, the gate also publishes `success` when the `chatgpt-codex-connector` app's summary comment (`user.type` Bot and `performed_via_github_app.slug`, never the login alone) records a `completed` review of the head SHA with `has_unresolved_findings` false; no comment, an unparseable or unknown-version marker, disagreeing app comments, a stale SHA, or a change to any `AGENTS.md` leaves it pending. The label is not removed. | [`10-ai-review.md#a-second-path-the-native-codex-verdict-available-not-yet-the-default`](10-ai-review.md#a-second-path-the-native-codex-verdict-available-not-yet-the-default) | workflow — `ai-review-gate.yml` |
 | `R-10-057` | The publishing job is named `publish-gate-status` and must not compete with the required status context. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | workflow — `ai-review-gate.yml` |
 | `R-10-058` | A run of the gate workflow that concludes `failure` is a real defect, and no one merges past it. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | unenforced |
 | `R-10-059` | On a fork PR the gate's read-only token cannot publish, so the required context stays expected and never reported. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | workflow — `ai-review-gate.yml` |
