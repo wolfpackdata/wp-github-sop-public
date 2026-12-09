@@ -25,6 +25,11 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
   one allowed exception. Existing repos are not backfilled.
 
 ### Fixed
+- **`bootstrap-labels.sh` writes topic 03's descriptions for `critical` and `codex-review`**
+  (#191). The script had an em dash and no trailing period where topic 03 has a semicolon and a
+  period, so freshly bootstrapped repos disagreed with the text of record. Its header now says
+  topic 03 wins. `needs-ai-review` stays as it is until the native-review change (#209, #210)
+  rewrites topic 03 and the script together.
 - **The AI-review gate no longer fails a clear PR because the status listing lags the write**
   (#202). `publish-gate-status` read the statuses back once, straight after its POST, and GitHub's
   listing could still omit the new status or rank an older one first — three false "Do not merge"
