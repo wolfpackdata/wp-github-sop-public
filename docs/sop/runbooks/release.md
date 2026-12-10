@@ -39,8 +39,11 @@ merged:
    is what authorizes opening the release PR at all.
 3. **The AI review of the release PR.** Unlike `develop` merges (which are self-merged), a
    merge into `main` gets an external review **before** it merges — and the **AI Reviewer**
-   (Codex, posting as its own account `main-wolfpack`) **is that external review** ([AI review](../10-ai-review.md); step by step in the
-   [AI-review runbook](ai-review.md)). It is required on **every** release PR, with no risk
+   (Codex: its native GitHub review of the release PR's head, or the local review posting as
+   `main-wolfpack`) **is that external review** ([AI review](../10-ai-review.md); step by step in the
+   [AI-review runbook](ai-review.md)). Either route's verdict closes the stage: a clean
+   [native Codex verdict](../10-ai-review.md#a-second-path-the-native-codex-verdict-available-not-yet-the-default) at the head SHA, or `main-wolfpack`'s submitted `APPROVE`
+   (Admin decision 2026-12-09, #226). It is required on **every** release PR, with no risk
    tiering. **The review passes when no P0 or P1 finding is open** — and every P2 is filed
    as an issue or accepted in the PR with a reason ([AI review](../10-ai-review.md)). The
    implementer fixes the P0/P1s, or the Admin overrides with a stated reason written in the
@@ -56,9 +59,10 @@ merged:
    review takes the Admin's written override in the PR, never silence.
 4. **The Admin's approval.** The review never substitutes for it: `.github/CODEOWNERS` plus
    the `main` ruleset require a **Code Owner's** approval, and `main-wolfpack` is deliberately
-   not a Code Owner. **Two accounts appear in the timeline, in this order** — the reviewer's
-   submitted `APPROVE` (the stage verdict) and then the Admin's approval (the one the ruleset
-   reads). Do not mistake the first for the second.
+   not a Code Owner, and neither is the Codex app. **Two accounts appear in the timeline, in this
+   order** — the reviewer's verdict (the app's clean review of the head, or `main-wolfpack`'s
+   submitted `APPROVE`) and then the Admin's approval (the one the ruleset reads). Do not
+   mistake the first for the second.
 
 Do not open the release PR until the Admin says go; do not merge it until the AI review has
 passed **and** the Admin's approval (or the documented bypass in §4) is recorded.
@@ -95,12 +99,15 @@ Sign-off: verified against real data by the Admin."
 
 Merge only once the **AI review has passed** on the release PR — no open P0 or P1, and
 every P2 filed or accepted with a reason, per [AI review](../10-ai-review.md) — **and** the
-Admin's Code Owner approval is recorded. **`needs-ai-review` is already off by then** —
-`main-wolfpack` removes it when it submits `APPROVE`, and that is what turns the gate check
-green. Confirm rather than clear it:
+Admin's Code Owner approval is recorded. **The gate check `needs-ai-review must be clear` is
+already green by then**, by one of two routes: `main-wolfpack` removed the label when it
+submitted `APPROVE`, or [the native Codex verdict](../10-ai-review.md#a-second-path-the-native-codex-verdict-available-not-yet-the-default) cleared the check at the head SHA with
+the label still on. A release PR takes the native route like any other pull request (Admin
+decision 2026-12-09, #226). Read the check rather than clear it:
 
 ```bash
-gh pr view <PR> -R "$REPO" --json labels -q '.labels[].name'   # no needs-ai-review
+gh pr view <PR> -R "$REPO" --json statusCheckRollup \
+  -q '.statusCheckRollup[] | select(.context == "needs-ai-review must be clear") | .state'   # SUCCESS
 ```
 
 > **One human today ⇒ the approval is a logged bypass, not a second pair of eyes.** GitHub
@@ -113,12 +120,13 @@ gh pr view <PR> -R "$REPO" --json labels -q '.labels[].name'   # no needs-ai-rev
 >
 > **The bypass covers the approval requirement only — by discipline, not by machine.** It
 > technically waives the required `needs-ai-review must be clear` check too, so: **never
-> merge while that check is pending.** The label comes off (check green) only when the stage is
-> genuinely closed; merging over a gate check that has not gone green is an AI-review skip and
+> merge while that check is pending.** The check goes green (the label removed on `APPROVE`, or
+> a clean native Codex verdict at the head SHA) only when the stage is genuinely closed; merging over a gate check that has not gone green is an AI-review skip and
 > takes the Admin's written override in the PR, distinct from this routine self-approval bypass.
 >
 > **Pending, not red — read the check, not the run** (#97, #122). While `needs-ai-review` is on
-> the PR the gate context sits at `state: pending`; the *workflow run* concludes
+> the PR and no native Codex verdict has cleared the head, the gate context sits at
+> `state: pending`; the *workflow run* concludes
 > `success` throughout, so a green run list is not evidence the gate is open. Look at the check
 > itself: `gh pr view <PR> -R "$REPO" --json statusCheckRollup`, or read `mergeStateStatus` —
 > `BLOCKED` while the stage is pending ([AI review](../10-ai-review.md#what-blocks-a-merge)).
@@ -204,18 +212,21 @@ The `fixed-on-develop` label may remain on the closed issues. See
       workflow templates included a **throwaway-repo bootstrap** with the org rulesets `active`,
       probe deleted; the round report's *Runbooks exercised* line filled in (#156).
 - [ ] The **Admin** has signed off (verified against real data).
-- [ ] Release PR labeled `needs-ai-review` **and review requested from `main-wolfpack`**; the
-      **AI Reviewer's** review submitted with a verdict before merge, and it **passed** — no open P0/P1 and every P2 filed or accepted with a
+- [ ] Release PR labeled `needs-ai-review`; the **AI Reviewer's** review (the native Codex
+      review of the head SHA, or `main-wolfpack`'s when the review is requested from it)
+      completed with a verdict before merge, and it **passed** — no open P0/P1 and every P2 filed or accepted with a
       reason, or an Admin override with its reason written in the PR
       ([AI review](../10-ai-review.md)).
 - [ ] The release PR **not merged ahead of the review's verdict** — the per-PR reviews are not a
       substitute for the whole-release review (#148).
-- [ ] `claude-review-response.json` written in the run folder and the dispositions posted as
-      a PR comment; the run folder retained per
+- [ ] When the review ran locally: `claude-review-response.json` written in the run folder and
+      the dispositions posted as a PR comment; the run folder retained per
       [code-review retention](../08-code-review-retention.md).
 - [ ] The Admin's Code Owner approval recorded **after** the review — or, while the Admin is
       the only Code Owner, the ruleset bypass used and visible in the PR timeline.
-- [ ] `needs-ai-review` removed **by `main-wolfpack` on `APPROVE`** — never by the Maintainer.
+- [ ] The gate check `needs-ai-review must be clear` is **green**: the label removed **by
+      `main-wolfpack` on `APPROVE`**, or a clean native Codex verdict at the head SHA. The label is
+      never removed by the Maintainer.
 - [ ] Target version = whatever `develop` is at (need not be `x.y.0`).
 - [ ] `CHANGELOG.md` already carries the shipping version sections, dated.
 - [ ] Release PR `develop` → `main` opened and merged **with a merge commit** (`--merge`,

@@ -221,7 +221,10 @@ Everything above applies, with **one ordering rule that is not negotiable**:
 
 1. **The Admin signs off** on releasing (verified against real data) and the release PR is
    opened — [release runbook §1–§3](release.md).
-2. **Request and run the review on the release PR** — steps 1–3 above, unchanged. Required on
+2. **Get the review on the release PR**, by either route: the native Codex review of the head
+   SHA ([the native verdict](../10-ai-review.md#a-second-path-the-native-codex-verdict-available-not-yet-the-default); comment `@codex review` after each push, since nothing
+   re-reviews on a push), or the local review — steps 1–3 above, unchanged. A release PR takes
+   the native route like any other pull request (Admin decision 2026-12-09, #226). Required on
    **every** release PR; there is no risk tiering on `main`.
 3. **Respond** — step 4 above. On a release PR, prefer **resolving** a P0/P1 over overriding:
    an override on a release is the loudest one there is.
@@ -232,7 +235,8 @@ Everything above applies, with **one ordering rule that is not negotiable**:
    ```
 
    > **Two distinct accounts now appear in the release PR's timeline, in this order:**
-   > `main-wolfpack`'s submitted `APPROVE` — the **stage** verdict, which satisfies nothing in
+   > the reviewer's verdict (the Codex app's clean review of the head, or `main-wolfpack`'s
+   > submitted `APPROVE`) — the **stage** verdict, which satisfies nothing in
    > the ruleset — and then the Admin's approval as Code Owner, which is the one the `main`
    > ruleset reads. Do not read the first as the second; the reviewer is deliberately not a code
    > owner ([roles & permissions](../09-roles-and-permissions.md#codeowners)).
@@ -242,8 +246,9 @@ Everything above applies, with **one ordering rule that is not negotiable**:
    > records as a bypass. Say so; do not describe it as a second pair of eyes. See
    > [roles & permissions](../09-roles-and-permissions.md).
 
-5. **Merge with a merge commit** — never squash a release. `needs-ai-review` is already off,
-   removed by `main-wolfpack` on `APPROVE`:
+5. **Merge with a merge commit** — never squash a release. The gate check
+   `needs-ai-review must be clear` is already green: the label removed by `main-wolfpack` on
+   `APPROVE`, or a clean native Codex verdict at the head SHA with the label still on:
 
    ```bash
    gh pr merge -R "$REPO" <N> --merge         # NOT --squash; do NOT pass --delete-branch

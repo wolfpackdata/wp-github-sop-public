@@ -8,6 +8,12 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
 
 ## [Unreleased]
 
+### Changed
+- **The release runbook states how the gate clears on a release PR** (#226). The native Codex
+  verdict may clear the AI-review stage on a `develop` → `main` release PR like any other
+  (Admin decision 2026-12-09); the runbook and rules `R-RB-release-032`–`034` now say to read
+  the gate check, not the label.
+
 ### Added
 - **The AI-review gate can clear on the native Codex review, additively** (#209). For a PR
   carrying `needs-ai-review`, `publish-gate-status` also reads the `chatgpt-codex-connector`
