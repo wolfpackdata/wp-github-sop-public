@@ -547,14 +547,23 @@ machine-checkable:
 
 | Evidence | What it is |
 |---|---|
-| **The source PR** | The `wp-github-sop` PR number where this exact template set was reviewed and merged — supplied as **`--source-pr <N>`**, with the **source SHA the review was pinned to** (`commit_id` on the review object), both written into the PR body. A source is a PR that is **merged**, in **`wp-github-sop`**, whose stage [**review passed**](#review-passed), **on the exact commit whose bytes are being copied**. Unmerged, elsewhere, never reviewed, merged over an open P0/P1 under an Admin override, or reviewed at one commit and merged with later template bytes at another — none of those is a source. |
+| **The source PR** | The `wp-github-sop` PR number where this exact template set was reviewed and merged — supplied as **`--source-pr <N>`**, with the **source SHA the review was pinned to** (`commit_id` on a review object, `commit_sha` in a native verdict), both written into the PR body. A source is a PR that is **merged**, in **`wp-github-sop`**, whose stage [**review passed**](#review-passed), **on the exact commit whose bytes are being copied**. Unmerged, elsewhere, never reviewed, merged over an open P0/P1 under an Admin override, or reviewed at one commit and merged with later template bytes at another — none of those is a source. |
 | **The template path(s)** | Every path in the changed set, each named against the template it was copied from. A changed path with no template behind it voids the claim. |
 | **The proof of byte-identity** | A **normalized-bytes** comparison of every changed file against its template, **LF/CRLF-safe**: line endings are normalized before hashing, and nothing else is. A Windows checkout makes a naive `cmp` disagree with a correct one, so the normalization is stated rather than assumed. **What gets hashed depends on how the file is produced** — the three cases below; a changed file that fits none of them voids the claim. |
 
-> **The script reads "passed" from a break-glass verdict only.** `scripts/retrofit-repo.sh`
-> accepts a source PR when `main-wolfpack`'s latest submitted review on it is an `APPROVE` pinned to
-> the merged head. It does not read the native verdict, so a PR meant as a fan-out source also needs
-> that `APPROVE`; without it the script refuses the claim and the fan-out PRs take the full stage.
+> **The script reads "passed" from either review.** `scripts/retrofit-repo.sh` accepts a source PR
+> whose merged head carries `main-wolfpack`'s `APPROVE`, or a clean native verdict that passes
+> [the gate's four checks](#what-clears-the-gate). On the native path it also refuses a source that:
+>
+> - edits the review rules (any `AGENTS.md` or `AGENTS.override.md`, or a `Code Review Rules`
+>   heading), exactly as the gate does;
+> - carries a written Admin override, or did not have `needs-ai-review` on when it merged. A native
+>   clear leaves the label on, so a missing label is the shape of an override;
+> - got its verdict after the merge, for example from a later `@codex review`.
+>
+> A `CHANGES_REQUESTED` that is `main-wolfpack`'s latest verdict refuses the source whatever the
+> native verdict says, until #214. Anything the script cannot read is a refusal, and the fan-out PRs
+> then take the full stage.
 
 > **"Normalized" means line endings, and only line endings.** Not whitespace, not a trailing
 > newline, not "semantically the same YAML". The moment normalization starts forgiving a

@@ -108,8 +108,9 @@
 #   * step 8c PROVES byte-identity — every changed path against the template behind it, normalized
 #     bytes, in the three cases topic 10 names (literal copy / deterministic render / line-level
 #     insertion). One path it cannot account for and the proof is VOID, naming that path.
-#   * step 8d validates `--source-pr <N>`: merged, in wp-github-sop, an `APPROVE` review by
-#     `main-wolfpack` pinned to the PR's own head SHA, and — the part that matters most — the
+#   * step 8d validates `--source-pr <N>`: merged, in wp-github-sop, a review that passed at the
+#     PR's own head SHA — an `APPROVE` by `main-wolfpack` or a clean native Codex verdict (#234;
+#     never for a PR that edits an `AGENTS.md`) — and, the part that matters most, the
 #     template bytes AT THAT SHA are re-fetched and compared to the bytes about to be copied. A
 #     source whose bytes have moved on is not a source.
 #   * only when BOTH hold does step 10 label `sop-fanout`, withhold `needs-ai-review` and the
@@ -139,6 +140,7 @@
 #                            [--source-review-sha <sha>] [--add-reviewer <login>]
 #                            [--workdir <dir>]
 #   scripts/retrofit-repo.sh <owner/repo> --restore-local-copies <assets-revision> [--dry-run]
+#   scripts/retrofit-repo.sh --self-test
 #
 # Options:
 #   --dry-run              do everything local and read-only: resolve the repo, clone it into
@@ -153,13 +155,20 @@
 #                          prints a warning.
 #   --source-pr <N>        the `wolfpackdata/wp-github-sop-public` PR whose review this fan-out INHERITS
 #                          (docs/sop/10-ai-review.md, "The byte-identical fan-out carve-out").
-#                          Validated in step 8d, never taken on trust: N must be MERGED, carry an
-#                          `APPROVE` review by `main-wolfpack` pinned to N's own head SHA, and the
+#                          Validated in step 8d, never taken on trust: N must be MERGED, its
+#                          review must have PASSED at N's own head SHA, and the
 #                          template bytes AT that SHA must equal the bytes being copied — re-fetched
 #                          from the forge and compared, not assumed. Combined with a PROVEN identity
 #                          (step 8c) this is what makes the PR a fan-out: `sop-fanout` instead of
 #                          `needs-ai-review`, no review request, and auto-merge on a `develop` repo.
 #                          Without it nothing changes: the PR takes the full stage as before.
+#                          "Passed" is either an `APPROVE` by `main-wolfpack`, or a clean native
+#                          Codex verdict that the PR merged on. The native one is refused when N
+#                          edits an `AGENTS.md` / `AGENTS.override.md` or a `Code Review Rules`
+#                          heading, when an Admin override is written on N, when `needs-ai-review`
+#                          was off at the merge, or when the verdict was written after it. A
+#                          `CHANGES_REQUESTED` as `main-wolfpack`'s latest verdict always refuses.
+#                          Needs a working python3 (or python) to read the native verdict.
 #   --source-review-sha <sha>
 #     --source-review-run <run-id>
 #                          the documented pre-verdict escape, and nothing wider. Before 2026-09-02 a
@@ -211,6 +220,8 @@
 #                          labels. It never deletes a file it did not find in the revision. It is
 #                          the reverse of a stub sweep and goes through exactly the same identity
 #                          and source-PR machinery, so a rollback is a fan-out too.
+#   --self-test            run step 8d's review check on fixtures, offline, and exit. The native
+#                          verdict's own fixtures are in check-codex-verdict.py --self-test.
 #   --add-reviewer <login> also add <login> as a repository collaborator with `write`
 #                          (`push`) permission. NOT the path used for the AI Reviewer
 #                          (`main-wolfpack`), which reaches every repo through the org team
@@ -301,6 +312,7 @@ SOURCE_REVIEW_RUN=""
 RESTORE_REV=""
 # "" = derive from the target repo's visibility (step 0c); "stub" / "copy" = the explicit override.
 WORKFLOW_MODE=""
+SELF_TEST=false
 
 # The instant the pre-verdict era ends. MEASURED, not rounded to a date: the AI Reviewer's first
 # submitted verdict in this repo is the APPROVE on #79 at 2026-09-03T03:42:57Z, and the worked
@@ -358,6 +370,7 @@ while [[ $# -gt 0 ]]; do
     --workdir)
       [[ -n "${2:-}" ]] || die "--workdir needs a directory"
       WORKDIR="$2"; shift 2 ;;
+    --self-test) SELF_TEST=true; shift ;;
     -h|--help)
       # Extracted by PATTERN, not by line number: the header above is edited often, and a
       # `sed -n '32,51p'` silently starts printing the wrong paragraph the first time a line
@@ -370,6 +383,73 @@ while [[ $# -gt 0 ]]; do
       REPO="$1"; shift ;;
   esac
 done
+
+# ---------------------------------------------------------------------------------------
+# --self-test: step 8d's review check (conditions 1 to 3), on fixtures. Offline, writes nothing.
+#
+# It evaluates the marked block out of this file, so it runs the bytes a sweep runs. `gh` is
+# stubbed with what each `--jq` filter returns, and the native reader with its key=value output, so
+# neither the jq filters nor the Python is exercised here (check-codex-verdict.py covers the latter).
+# ---------------------------------------------------------------------------------------
+
+self_test() {
+  local passed=0 failed=0 h=1111111111111111111111111111111111111111 old=2222222222222222222222222222222222222222
+  local block when=2026-12-30T18:00:06Z
+  block="$(tr -d '\r' < "$0" | sed -n '/^# >>> source-review$/,/^# <<< source-review$/p')"
+  [[ -n "$block" ]] || die "no source-review block in $0"
+  eval "$block"
+  add_flag() { :; }
+  gh() {
+    case "$2" in
+      */reviews) [[ "$FIX_REVIEWS" != FAIL ]] || return 1; printf '%s\n' "$FIX_REVIEWS" ;;
+      *)         printf '%s\n' "$FIX_META" ;;
+    esac
+  }
+  native_source_verdict() { printf '%s\n' "$FIX_NATIVE"; }
+
+  # check <name> <accept|refuse> <text SOURCE_NOTE must contain> <meta> <reviews> <native>
+  check() {
+    local got=refuse
+    FIX_META="$4" FIX_REVIEWS="$5" FIX_NATIVE="$6"
+    SOURCE_SHA="" SOURCE_NOTE="" SOURCE_PRE_VERDICT=false
+    if validate_source_review; then got=accept; fi
+    if [[ "$got" == "$2" && "$SOURCE_NOTE" == *"$3"* ]] \
+       && { [[ "$got" == refuse ]] || [[ "$SOURCE_SHA" == "$h" ]]; }; then
+      passed=$((passed + 1))
+    else
+      failed=$((failed + 1))
+      echo "FAIL: $1: $got, sha '$SOURCE_SHA' ($SOURCE_NOTE)"
+    fi
+  }
+
+  local merged="true $h $when" none=$'verdict=not-clear\nreason=no summary comment\nhead='"$h"
+  local clean=$'verdict=clear\nreason=clean\nhead='"$h"
+  local ok="2026-12-30T17:00:00Z APPROVED $h" stale="2026-12-30T16:00:00Z APPROVED $old"
+  local cr="2026-12-30T17:30:00Z CHANGES_REQUESTED $h"
+  SOURCE_PR=1
+  check "APPROVE at the merged head"             accept "APPROVE by"             "$merged" "$ok" "$none"
+  check "clean native verdict, no APPROVE"       accept "native Codex review"    "$merged" "" "$clean"
+  check "stale APPROVE, clean native verdict"    accept "native Codex review"    "$merged" "$stale" "$clean"
+  check "stale APPROVE, no native verdict"       refuse "merged at another"      "$merged" "$stale" "$none"
+  check "neither review"                         refuse "no summary comment"     "$merged" "" "$none"
+  check "CHANGES_REQUESTED beats a clean native" refuse "CHANGES_REQUESTED"      "$merged" "$cr" "$clean"
+  check "CHANGES_REQUESTED beats an APPROVE"     refuse "CHANGES_REQUESTED"      "$merged" "$cr"$'\n'"$ok" "$clean"
+  check "reviews cannot be read"                 refuse "cannot read the submitted" "$merged" FAIL "$clean"
+  check "PR cannot be read"                      refuse "cannot read"            "" "" "$clean"
+  check "PR not merged"                          refuse "is not merged"          "false $h -" "" "$clean"
+  check "native verdict for another head"        refuse "no passing review"      "$merged" "" "${clean/$h/$old}"
+  check "native reader printed nothing"          refuse "could not be read"      "$merged" "" ""
+  SOURCE_REVIEW_SHA="$h" SOURCE_REVIEW_RUN=run-1
+  check "pre-verdict escape before the boundary" accept "pre-verdict source"     "true $h 2026-09-02T22:41:30Z" "" "$none"
+  check "pre-verdict escape after the boundary"  refuse "does not cover it"      "$merged" "" "$none"
+
+  echo "retrofit-repo self-test: $passed passed, $failed failed"
+  [[ "$failed" -eq 0 ]]
+}
+
+if $SELF_TEST; then
+  if self_test; then exit 0; else exit 1; fi
+fi
 
 [[ -n "$REPO" ]] || die "usage: retrofit-repo.sh <owner/repo> [options] (try --help)"
 [[ "$REPO" == */* ]] || die "expected owner/repo, got: $REPO"
@@ -1248,8 +1328,9 @@ fi
 # number itself:
 #
 #   1. merged                     `.merged` on the PR object
-#   2. reviewed, and it passed    main-wolfpack's LATEST submitted verdict on the PR is APPROVE
-#   3. pinned to the merged head  that review's `commit_id` == the PR's own head SHA
+#   2. reviewed, and it passed    main-wolfpack's LATEST submitted verdict on the PR is APPROVE, or
+#                                 the native Codex verdict is clean and the PR merged on it (#234)
+#   3. pinned to the merged head  that review's commit == the PR's own head SHA
 #   4. THE BYTES STILL MATCH      every template behind a changed path is re-fetched at that SHA
 #                                 and compared, normalized, with what is about to be copied
 #   5. THAT REVIEW READ THEM      every one of those paths is in the source PR's OWN changed-file
@@ -1270,6 +1351,10 @@ fi
 # over an open P0/P1 under an Admin override. Filtering the blocking verdict out before choosing
 # would make precisely that override invisible here.
 #
+# The native verdict is read by `check-codex-verdict.py --source`, which runs the gate's own parser
+# and keeps the gate's exception: a PR that edits an `AGENTS.md` never passes on it, because Codex
+# reads its rules from that PR's own head. It also refuses a source merged on an Admin override.
+#
 # `--source-review-sha` waives (2) alone, and only for a pre-2026-09-02 source that has no verdict
 # object to read; it still has to satisfy (3), (4) and (5), and it is written into the PR body.
 # ---------------------------------------------------------------------------------------
@@ -1277,8 +1362,23 @@ fi
 SOURCE_NOTE=""
 SOURCE_PRE_VERDICT=false
 
-validate_source_pr() {
-  local meta merged head merged_at approve_sha sp tpl out src_files
+# The native half of (2) and (3), delegated: check-codex-verdict.py runs the GATE'S OWN parser at the
+# merged head and adds the facts about the merge. Prints its key=value lines.
+native_source_verdict() {
+  local py
+  for py in python3 python; do
+    # Run it, do not just find it: on Windows `python3` can be the Store stub, which only fails.
+    "$py" -c '' >/dev/null 2>&1 || continue
+    "$py" "$SOP_ROOT/scripts/check-codex-verdict.py" --source "$SOURCE_REPO" "$SOURCE_PR" 2>/dev/null | tr -d '\r'
+    return 0
+  done
+  echo "reason=no working python3 on this machine to read it with"
+}
+
+# Conditions (1) to (3). `--self-test` runs the block between these markers with `gh` stubbed.
+# >>> source-review
+validate_source_review() {
+  local meta merged head merged_at approve_sha
   meta="$(gh api "repos/$SOURCE_REPO/pulls/$SOURCE_PR" --jq '[(.merged|tostring), (.head.sha // ""), (.merged_at // "-")] | join(" ")' 2>/dev/null || true)"
   if [[ -z "$meta" ]]; then
     SOURCE_NOTE="cannot read $SOURCE_REPO#$SOURCE_PR — does it exist, and are you authenticated?"
@@ -1296,8 +1396,13 @@ validate_source_pr() {
   # to EACH PAGE, so an aggregate like `last` would silently mean "last of the final page", and
   # sorting on the ISO-8601 timestamp makes the answer independent of the order GitHub returns.
   local verdicts latest_state latest_at
-  verdicts="$(gh api "repos/$SOURCE_REPO/pulls/$SOURCE_PR/reviews" --paginate \
-    --jq ".[] | select(.user.login == \"$REVIEWER_LOGIN\" and (.state == \"APPROVED\" or .state == \"CHANGES_REQUESTED\")) | \"\(.submitted_at) \(.state) \(.commit_id)\"" 2>/dev/null || true)"
+  if ! verdicts="$(gh api "repos/$SOURCE_REPO/pulls/$SOURCE_PR/reviews" --paginate \
+    --jq ".[] | select(.user.login == \"$REVIEWER_LOGIN\" and (.state == \"APPROVED\" or .state == \"CHANGES_REQUESTED\")) | \"\(.submitted_at) \(.state) \(.commit_id)\"" 2>/dev/null)"; then
+    # A read that failed could be hiding a CHANGES_REQUESTED, and the native path below would then
+    # accept what that verdict blocks.
+    SOURCE_NOTE="cannot read the submitted reviews of $SOURCE_REPO#$SOURCE_PR, so a blocking verdict cannot be ruled out"
+    return 1
+  fi
   read -r latest_at latest_state approve_sha <<< "$(printf '%s\n' "$verdicts" | grep -v '^[[:space:]]*$' | sort | tail -n 1)"
   [[ "$latest_state" == "APPROVED" ]] || approve_sha=""
 
@@ -1305,18 +1410,32 @@ validate_source_pr() {
   # PR #103 did, approve a head and then submit CHANGES_REQUESTED against that same head minutes
   # afterwards; topic 10 excludes a PR merged over an open P0/P1 under an Admin override, so
   # filtering the blocking verdict out before choosing would make exactly that case invisible here.
+  # It beats a clean native verdict too, until the identity that submits it is retired (#214).
   if [[ "$latest_state" == "CHANGES_REQUESTED" ]]; then
     SOURCE_NOTE="$REVIEWER_LOGIN's LATEST verdict on $SOURCE_REPO#$SOURCE_PR is CHANGES_REQUESTED, submitted $latest_at. An earlier APPROVE does not survive it — topic 10 excludes a PR merged over an open P0/P1 under an Admin override, and that is this shape. Not a source"
     return 1
   fi
 
-  if [[ -n "$approve_sha" ]]; then
-    if [[ "$approve_sha" != "$head" ]]; then
-      SOURCE_NOTE="the APPROVE by $REVIEWER_LOGIN is pinned to $approve_sha but the PR merged $head — reviewed at one commit, merged at another"
-      return 1
-    fi
+  if [[ -n "$approve_sha" && "$approve_sha" == "$head" ]]; then
     SOURCE_SHA="$head"
     SOURCE_NOTE="APPROVE by $REVIEWER_LOGIN pinned to $SOURCE_SHA, and it is that reviewer's latest verdict on the PR (submitted $latest_at)"
+    return 0
+  fi
+
+  # No APPROVE at the merged head: the native verdict is the other review that can have passed.
+  local native native_reason
+  native="$(native_source_verdict || true)"
+  native_reason="$(sed -n 's/^reason=//p' <<< "$native" | head -n 1)"
+  if grep -qx 'verdict=clear' <<< "$native" && grep -qxF "head=$head" <<< "$native"; then
+    SOURCE_SHA="$head"
+    SOURCE_NOTE="native Codex review clean at $SOURCE_SHA (completed, no unresolved findings, posted by the app before the merge, no Admin override)"
+    return 0
+  fi
+  native_reason="${native_reason:-the verdict could not be read}"
+
+  if [[ -n "$approve_sha" ]]; then
+    SOURCE_NOTE="the APPROVE by $REVIEWER_LOGIN is pinned to $approve_sha but the PR merged $head — reviewed at one commit, merged at another. The native verdict does not cover it either: $native_reason"
+    return 1
   elif [[ -n "$SOURCE_REVIEW_SHA" ]]; then
     # The escape waives ONE thing — the existence of a verdict object — and the three checks below
     # are what stop it from becoming a way to assert any SHA at all. Without them, any merged PR
@@ -1330,7 +1449,7 @@ validate_source_pr() {
       return 1
     fi
     if [[ "$merged_at" == "-" || -z "$merged_at" ]] || ! [[ "$merged_at" < "$PRE_VERDICT_BOUNDARY" ]]; then
-      SOURCE_NOTE="$SOURCE_REPO#$SOURCE_PR merged at ${merged_at:-unknown}, which is not before $PRE_VERDICT_BOUNDARY. From that date the AI Reviewer submits a verdict object, so a missing APPROVE is a fact about THIS review, not about the era — the pre-verdict escape does not cover it. Get the review, or take the full stage"
+      SOURCE_NOTE="$SOURCE_REPO#$SOURCE_PR merged at ${merged_at:-unknown}, which is not before $PRE_VERDICT_BOUNDARY. From that date the AI Reviewer submits a verdict object, so a missing one is a fact about THIS review, not about the era — the pre-verdict escape does not cover it. Get the review, or take the full stage"
       return 1
     fi
     SOURCE_SHA="$head"
@@ -1338,9 +1457,15 @@ validate_source_pr() {
     SOURCE_NOTE="pre-verdict source, merged $merged_at, before the $PRE_VERDICT_BOUNDARY boundary (a review of that era ended in comments, not an APPROVE object); reviewed SHA $SOURCE_SHA asserted by the Admin from evidence pack \`$SOURCE_REVIEW_RUN\`, whose findings.json shows no P0/P1 open at it"
     add_flag "source-pre-verdict"
   else
-    SOURCE_NOTE="no APPROVE review by $REVIEWER_LOGIN on $SOURCE_REPO#$SOURCE_PR. If this is a pre-verdict source — merged before $PRE_VERDICT_BOUNDARY, when a review ended in comments rather than a verdict object — re-run with --source-review-sha <the SHA its findings.json was written against> AND --source-review-run <that run id>. Otherwise this PR simply has no passing review to inherit, and the fan-out is refused"
+    SOURCE_NOTE="no passing review on $SOURCE_REPO#$SOURCE_PR: no APPROVE by $REVIEWER_LOGIN, and no native Codex verdict that counts ($native_reason). If this is a pre-verdict source — merged before $PRE_VERDICT_BOUNDARY, when a review ended in comments rather than a verdict object — re-run with --source-review-sha <the SHA its findings.json was written against> AND --source-review-run <that run id>. Otherwise this PR simply has no passing review to inherit, and the fan-out is refused"
     return 1
   fi
+}
+# <<< source-review
+
+validate_source_pr() {
+  local sp tpl out src_files
+  validate_source_review || return 1
 
   # (5) — the source PR's review actually READ these paths.
   #

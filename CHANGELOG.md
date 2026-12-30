@@ -15,6 +15,13 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
   the gate check, not the label.
 
 ### Added
+- **A fan-out source may be a PR that merged on a clean native Codex verdict** (#234).
+  `retrofit-repo.sh` step 8d accepted only `main-wolfpack`'s `APPROVE`, so a PR cleared natively
+  could not be fanned out. It now also accepts the native verdict, read by the new
+  `check-codex-verdict.py --source`, which runs the gate's own parser. Refused: a source that edits
+  the review rules, carries an Admin override, had `needs-ai-review` off at the merge, or got its
+  verdict after it. A latest `CHANGES_REQUESTED` still wins, and a failed read of the reviews is now
+  a refusal. `retrofit-repo.sh --self-test` is new and runs in CI (`R-10-172`).
 - **The AI-review gate can clear on the native Codex review, additively** (#209). For a PR
   carrying `needs-ai-review`, `publish-gate-status` also reads the `chatgpt-codex-connector`
   app's summary comment (`codex-review-state:v1`, measured in wolfpackdata/wp-codex-sop-public#61) and

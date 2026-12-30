@@ -19,6 +19,11 @@
 #       run the parser on saved API output; print its key=value lines; exit 0 clear, 1 not clear
 #   scripts/check-codex-verdict.py --pr OWNER/REPO NUMBER
 #       the same against a live PR, read with `gh api` (read-only)
+#   scripts/check-codex-verdict.py --source OWNER/REPO NUMBER
+#       may a MERGED PR be a fan-out source on its native verdict? (#234; read by
+#       scripts/retrofit-repo.sh step 8d). The parser's verdict at the merged head, plus: the app
+#       last wrote it no later than the merge, `needs-ai-review` was still on at the merge, and
+#       no Admin override is written on the PR. Prints verdict=, reason=, head=; exit as above
 #
 # Exit: 0 clear / self-test passed · 1 not clear / a fixture failed · 2 usage or a missing block.
 #
@@ -230,6 +235,112 @@ def raw_fixtures():
            'not-clear', 'false')
 
 
+# ---- a merged PR as a fan-out source (#234) ----------------------------------------------------
+# The gate asks "may this open PR merge?"; a fan-out asks "did this merged PR pass the native
+# review?". The parser answers the first at any time, so three facts about the MERGE are added.
+LABEL = 'needs-ai-review'
+# The documented form, `Admin override: <reason>`, at the start of a line. A backtick is not a
+# permitted prefix, so prose that quotes the form in code does not count as writing one.
+OVERRIDE_RE = re.compile(r'^[ \t>*_-]*admin override[*_]*\s*:', re.I | re.M)
+
+
+def load_pages(text):
+    """`gh api --paginate` output: one JSON array per page, back to back."""
+    dec, i, out = json.JSONDecoder(), 0, []
+    while text[i:].strip():
+        i += len(text[i:]) - len(text[i:].lstrip())
+        page, i = dec.raw_decode(text, i)
+        if not isinstance(page, list):
+            raise ValueError('not a JSON array')
+        out.extend(page)
+    return out
+
+
+def source_verdict(program, pr, comments, files, events):
+    """Return (clear?, reason) for a merged PR offered as a fan-out source."""
+    merged_at = pr.get('merged_at')
+    if pr.get('merged') is not True or not merged_at:
+        return False, 'the PR is not merged'
+    got = run_program(program, pr['head']['sha'], comments, files, pr.get('changed_files', -1))
+    if got['_exit'] != 0 or got.get('verdict') != 'clear':
+        return False, got.get('reason') or 'the native verdict parser failed'
+    # GitHub's timestamps are all `YYYY-MM-DDTHH:MM:SSZ`, so they compare as strings.
+    for c in comments:
+        app = (c.get('performed_via_github_app') or {}).get('slug')
+        if app != APP['slug'] or 'codex-review-state:' not in (c.get('body') or ''):
+            continue
+        at = c.get('updated_at')
+        if not at or at > merged_at:
+            return False, ('the native verdict was last written at %s, after the merge at %s, so it '
+                           'does not show the PR merged on it' % (at, merged_at))
+    label = [e for e in events if e.get('event') in ('labeled', 'unlabeled')
+             and (e.get('label') or {}).get('name') == LABEL
+             and (e.get('created_at') or '9') <= merged_at]
+    label.sort(key=lambda e: e['created_at'])
+    if not label or label[-1]['event'] != 'labeled':
+        return False, ('%s was not on the PR when it merged; a native clear leaves it on, so its '
+                       'absence is the shape of an Admin override' % LABEL)
+    if OVERRIDE_RE.search((pr.get('body') or '').replace('\r', '')):
+        return False, 'an Admin override is written in the PR body'
+    for c in comments:
+        if (c.get('user') or {}).get('type') != 'Bot' \
+                and OVERRIDE_RE.search((c.get('body') or '').replace('\r', '')):
+            return False, 'an Admin override is written in comment %s' % c.get('id')
+    return True, got['reason'] + ', and the PR merged on it'
+
+
+def source_fixtures():
+    merged = '2026-12-30T18:00:06Z'
+    pr = {'merged': True, 'merged_at': merged, 'changed_files': 1, 'body': 'Refs #1',
+          'head': {'sha': SHA_72_FIX}}
+    on = {'event': 'labeled', 'label': {'name': LABEL}, 'created_at': '2026-12-30T17:24:59Z'}
+    off = dict(on, event='unlabeled', created_at='2026-12-30T17:59:59Z')
+
+    def native(at='2026-12-30T17:58:54Z', user=BOT, app=APP, **kw):
+        return dict(comment(summary_body(marker(kw.pop('sha', SHA_72_FIX), **kw)), user, app),
+                    updated_at=at)
+
+    def says(text):
+        return comment(text, user=HUMAN, app=None, cid=7)
+
+    agents = [{'filename': 'AGENTS.md', 'status': 'modified', 'patch': '@@ -1 +1 @@\n-a\n+b'}]
+    heading = [{'filename': 'docs/x.md', 'status': 'modified',
+                'patch': '@@ -1 +1,2 @@\n a\n+## Code Review Rules'}]
+    ok = [native()]
+    # (name, pr, comments, files, events, substring of the refusal, or None for clear)
+    yield 'clean native verdict at the merged head', pr, ok, FILES_PLAIN, [on], None
+    yield 'label taken off only after the merge', pr, ok, FILES_PLAIN, \
+        [on, dict(off, created_at='2026-12-30T18:05:00Z')], None
+    yield 'label off, then on again before the merge', pr, ok, FILES_PLAIN, \
+        [dict(on, created_at='2026-12-30T17:59:59Z'), dict(off, created_at='2026-12-30T17:30:00Z')], None
+    yield 'an override form quoted in code is prose', \
+        dict(pr, body='`Admin override: <reason>` is documented'), ok, FILES_PLAIN, [on], None
+    yield 'not merged', dict(pr, merged=False, merged_at=None), ok, FILES_PLAIN, [on], 'not merged'
+    yield 'no native comment', pr, [], FILES_PLAIN, [on], 'no review summary comment'
+    yield 'human-typed marker', pr, [native(user=HUMAN, app=None)], FILES_PLAIN, [on], 'not the app'
+    yield 'bot login without the app', pr, [native(app=None)], FILES_PLAIN, [on], 'not the app'
+    yield 'review of an earlier commit', pr, [native(sha=SHA_72_FIRST)], FILES_PLAIN, [on], 'not the head'
+    yield 'review not completed', pr, [native(status='in_progress')], FILES_PLAIN, [on], 'not completed'
+    yield 'unresolved findings', pr, [native(unresolved=True)], FILES_PLAIN, [on], 'unresolved findings'
+    yield 'unparseable marker', pr, [native(raw='{"code_review":')], FILES_PLAIN, [on], 'unparseable'
+    yield 'unknown marker version', pr, [native(version='v2')], FILES_PLAIN, [on], 'unknown marker version'
+    yield 'disagreeing app comments', pr, ok + [native(sha=SHA_72_FIRST)], FILES_PLAIN, [on], 'disagree'
+    yield 'changes AGENTS.md', pr, ok, agents, [on], 'AGENTS.md'
+    yield 'changes AGENTS.override.md', pr, ok, \
+        [dict(agents[0], filename='docs/AGENTS.override.md')], [on], 'AGENTS.override.md'
+    yield 'changes a Code Review Rules heading', pr, ok, heading, [on], 'Code Review Rules heading'
+    yield 'file list incomplete', dict(pr, changed_files=2), ok, FILES_PLAIN, [on], 'could be listed'
+    yield 'verdict written after the merge', pr, [native(at='2026-12-30T18:00:07Z')], FILES_PLAIN, \
+        [on], 'after the merge'
+    yield 'verdict with no timestamp', pr, [native(at=None)], FILES_PLAIN, [on], 'after the merge'
+    yield 'label off at the merge', pr, ok, FILES_PLAIN, [on, off], 'was not on the PR'
+    yield 'label never on', pr, ok, FILES_PLAIN, [], 'was not on the PR'
+    yield 'override in a comment', pr, ok + [says('Admin override: accepted\r\n')], FILES_PLAIN, \
+        [on], 'override is written in comment 7'
+    yield 'override in the PR body', dict(pr, body='Refs #1\r\n\r\n**Admin override:** late'), ok, \
+        FILES_PLAIN, [on], 'override is written in the PR body'
+
+
 def self_test():
     program = load_program()
     passed = failed = 0
@@ -256,6 +367,20 @@ def self_test():
     for name, ctext, ftext, want, rules in raw_fixtures():
         check(name, run_program(program, SHA_72_FIX, ctext, ftext, 1, raw=True), want, rules)
 
+    for name, pr, comments, files, events, want in source_fixtures():
+        clear, reason = source_verdict(program, pr, comments, files, events)
+        if clear == (want is None) and (want is None or want in reason):
+            passed += 1
+        else:
+            failed += 1
+            print('FAIL: source: %s: clear=%s (reason: %s)' % (name, clear, reason))
+    two_pages = json.dumps([1]) + '\n' + json.dumps([2]) + '\n'
+    if load_pages(two_pages) == [1, 2]:
+        passed += 1
+    else:
+        failed += 1
+        print('FAIL: source: paginated pages are not joined')
+
     print('codex-verdict self-test: %d passed, %d failed' % (passed, failed))
     return 0 if failed == 0 else 1
 
@@ -281,6 +406,18 @@ def main(argv):
         ctext = gh('--paginate', 'repos/%s/issues/%s/comments?per_page=100' % (repo, number))
         ftext = gh('--paginate', 'repos/%s/pulls/%s/files?per_page=100' % (repo, number))
         got = run_program(program, head, ctext, ftext, changed, raw=True)
+    elif len(argv) == 4 and argv[1] == '--source':
+        repo, number, head = argv[2], argv[3], ''
+        try:
+            pr = json.loads(gh('repos/%s/pulls/%s' % (repo, number)))
+            head = pr['head']['sha']
+            pages = [load_pages(gh('--paginate', 'repos/%s/%s?per_page=100' % (repo, path % number)))
+                     for path in ('issues/%s/comments', 'pulls/%s/files', 'issues/%s/events')]
+            clear, reason = source_verdict(program, pr, *pages)
+        except Exception as e:  # any unreadable input is a refusal, never a pass
+            clear, reason = False, 'could not read the PR (%s) - failing closed' % type(e).__name__
+        print('verdict=%s\nreason=%s\nhead=%s' % ('clear' if clear else 'not-clear', reason, head))
+        return 0 if clear else 1
     elif len(argv) in (4, 5) and not argv[1].startswith('-'):
         with open(argv[2], encoding='utf-8') as f:
             ctext = f.read()
