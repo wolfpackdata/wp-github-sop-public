@@ -128,6 +128,10 @@ review, posted by the app.
   this topic fixes only the shape around it.
 - **It ends in a verdict, submitted as one GitHub PR review.** `REQUEST_CHANGES` when a P0 or P1
   is open, `APPROVE` when none is. A bare comment has not ended it.
+- **It can execute only what its sandbox can reach.** On Windows that is a **machine-scope**
+  toolchain; the install rule and the probe that checks it (`Verify-CodexSetup.ps1 -Envelope`) are in
+  [`wp-codex-init`](https://github.com/wolfpackdata/wp-codex-init-public) `docs/01-install-and-paths.md`.
+  **When its checks were static-only, the summary says so and says why.**
 - **One full pass and one scoped re-review, then the Admin.** The re-review covers the P0/P1
   dispositions only, in the same run folder. There is no third round.
 
@@ -814,6 +818,4 @@ Every finding — inline comment, summary line, or filed issue — carries five 
 
 The native review takes this bar from the `## Code Review Rules` block in each repo's `AGENTS.md`,
 whose canonical text is `review/code-review-rules.md` in
-[`wp-codex-sop`](https://github.com/wolfpackdata/wp-codex-sop-public). On Windows a break-glass review
-runs only what a **machine-scope** toolchain provides; the probe and install rule are in
-[`wp-codex-init`](https://github.com/wolfpackdata/wp-codex-init-public) `docs/01-install-and-paths.md`.
+[`wp-codex-sop`](https://github.com/wolfpackdata/wp-codex-sop-public).

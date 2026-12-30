@@ -66,6 +66,9 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
   one allowed exception. Existing repos are not backfilled.
 
 ### Fixed
+- **Topic 10 again says what a break-glass review can execute** (#186). The break-glass section
+  names the `Verify-CodexSetup.ps1 -Envelope` probe in wp-codex-init, and a review whose checks were
+  static-only says so in its summary and says why (`R-10-173`). #233 had trimmed both.
 - **`bootstrap-labels.sh` writes topic 03's descriptions for `critical` and `codex-review`**
   (#191). The script had an em dash and no trailing period where topic 03 has a semicolon and a
   period, so freshly bootstrapped repos disagreed with the text of record. Its header now says

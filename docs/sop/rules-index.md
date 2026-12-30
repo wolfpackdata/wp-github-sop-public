@@ -13,7 +13,7 @@ and prompts do not count as enforcement here. A mechanism is credited only when 
 states; a row that bundles an enforced clause with discipline is split or marked `unenforced`. Where two rulesets
 enforce the same rule on their two branches, both are named. The [Unenforced](#unenforced) list at the end is derived from the table.
 
-Rows: **697** — ruleset 49 · CODEOWNERS 10 · workflow 40 · script 80 · unenforced 518. R-11 rows added by hand (#204). Hand-built for v1.5.0 (#166); no generator yet.
+Rows: **698** — ruleset 49 · CODEOWNERS 10 · workflow 40 · script 80 · unenforced 519. R-11 rows added by hand (#204). Hand-built for v1.5.0 (#166); no generator yet.
 
 ## Index
 
@@ -400,6 +400,7 @@ Rows: **697** — ruleset 49 · CODEOWNERS 10 · workflow 40 · script 80 · une
 | `R-10-049` | The marker is a prefix on GitHub and a ` [codex]` suffix in Notion. | [`10-ai-review.md#who-a-break-glass-review-posts-as`](10-ai-review.md#who-a-break-glass-review-posts-as) | unenforced |
 | `R-10-050` | An open P0 or P1 finding blocks the merge; the implementer resolves it or the Admin overrides with a stated reason written in the PR. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | unenforced |
 | `R-10-051` | A break-glass review ends in one submitted GitHub PR review — `REQUEST_CHANGES` when a P0 or P1 is open, `APPROVE` when none is; a bare comment is not an ending. | [`10-ai-review.md#break-glass--the-local-review`](10-ai-review.md#break-glass--the-local-review) | unenforced |
+| `R-10-173` | When a break-glass review's checks were static-only, its summary says so and says why. | [`10-ai-review.md#break-glass--the-local-review`](10-ai-review.md#break-glass--the-local-review) | unenforced |
 | `R-10-052` | A clean verdict is not "review passed": whoever merges also checks that every P2 was disposed of. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | unenforced |
 | `R-10-053` | The implementer never removes `needs-ai-review`; only the Admin does, with a written override, and, until #214, `main-wolfpack` when it submits a break-glass `APPROVE`. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | unenforced |
 | `R-10-054` | No AI verdict — the app's clean review or a break-glass `APPROVE` — satisfies the `main` ruleset or stands in for the Admin's approval. | [`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge) | CODEOWNERS — `.github/CODEOWNERS` |
@@ -1004,6 +1005,7 @@ Rules the table marks `unenforced` — upheld by role discipline, the runbooks a
 - `R-10-049` — The marker is a prefix on GitHub and a ` [codex]` suffix in Notion. ([`10-ai-review.md#who-a-break-glass-review-posts-as`](10-ai-review.md#who-a-break-glass-review-posts-as))
 - `R-10-050` — An open P0 or P1 finding blocks the merge; the implementer resolves it or the Admin overrides with a stated reason written in the PR. ([`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge))
 - `R-10-051` — A break-glass review ends in one submitted GitHub PR review — `REQUEST_CHANGES` when a P0 or P1 is open, `APPROVE` when none is; a bare comment is not an ending. ([`10-ai-review.md#break-glass--the-local-review`](10-ai-review.md#break-glass--the-local-review))
+- `R-10-173` — When a break-glass review's checks were static-only, its summary says so and says why. ([`10-ai-review.md#break-glass--the-local-review`](10-ai-review.md#break-glass--the-local-review))
 - `R-10-052` — A clean verdict is not "review passed": whoever merges also checks that every P2 was disposed of. ([`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge))
 - `R-10-053` — The implementer never removes `needs-ai-review`; only the Admin does, with a written override, and, until #214, `main-wolfpack` when it submits a break-glass `APPROVE`. ([`10-ai-review.md#what-blocks-a-merge`](10-ai-review.md#what-blocks-a-merge))
 - `R-10-168` — A rejected finding goes to the Admin's written override; the implementer never argues it away with the model that raised it. ([`10-ai-review.md#when-the-admins-written-override-is-the-way-through`](10-ai-review.md#when-the-admins-written-override-is-the-way-through))
