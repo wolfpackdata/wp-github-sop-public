@@ -60,7 +60,7 @@ as two separate facts.
 | **Admin** | The org owner (one person) | The only role that approves and merges into `main`, confirms every version bump, and may close any issue. |
 | **Maintainer** | A trusted human | Merges into `develop`, sets round boundaries, writes round reports, proposes bumps. |
 | **Contributor** | Anyone else with access | Files issues, opens PRs, verifies and closes what they reported. |
-| **AI Reviewer** | Codex, as its own GitHub account `main-wolfpack` (triage permission, every comment prefixed `[codex]`) | Performs the pre-merge review for risky changes and submits it as a verdict. Its approval never satisfies the `main` gate. |
+| **AI Reviewer** | Codex, through its native GitHub app (`chatgpt-codex-connector[bot]`) | Performs the pre-merge review for risky changes; the gate reads its verdict. That verdict never satisfies the `main` gate. |
 | **AI Implementer** | Claude Code, running under a human's own GitHub identity | Opens PRs and self-merges them into `develop` for the Maintainer. Never merges to `main`, never closes an issue, never bumps a version unconfirmed. |
 
 Two more roles appear throughout: the **Requester** (who asked for the work) and the **Reporter**
@@ -117,7 +117,7 @@ guardrail tested facing only one direction is half a guardrail.
 | Mechanism | What it does | Why |
 |---|---|---|
 | **`sop-main` / `sop-develop` rulesets** (organization-level) | Pull requests required; `main` needs one Code Owner approval, merge-commit only, no force-push; `develop` is squash-only | The forge, not agent memory, is what actually blocks a bad merge. Organization-level means one place to change and 36 repositories affected. |
-| **AI-review gate** (reusable workflow) | Blocks a merge while `needs-ai-review` is set, and turns that label into a review request automatically | Requesting the review used to depend on a second manual flag whose omission failed in the quietest possible way: the gate still blocked, the PR still looked correct, and the review was simply never assigned. |
+| **AI-review gate** (reusable workflow) | Holds a `needs-ai-review` pull request until Codex's review of its latest commit is clean | A review of an older commit says nothing about the code being merged, so every push needs a fresh verdict. |
 | **`fixed-on-develop` labeler** | Labels every issue a merged pull request references | The verification-queue invariant is enforced by a workflow instead of by an agent remembering. |
 | **Weekly fleet audit** | Audits every repository for baseline drift and keeps exactly one issue — opened on drift, rewritten in place, closed by the first clean run | **A clean fleet is silent.** A weekly "all clear" is right 51 weeks a year and trains its reader to close the 52nd unread. |
 | **Script self-tests (CI)** | Runs the scripts' self-tests on every pull request | Added after a defect proved that a self-test nothing invokes is a self-test that does not exist. |
@@ -130,7 +130,7 @@ Nine executable pieces keep the fleet in the state the documents describe: label
 organization-ruleset bootstrap, per-repository retrofit and fleet-wide retrofit, the read-only
 fleet audit and the separate drift judgement (measurement and judgement are deliberately two
 files, so the judgement can be tested against fixtures with no network and no credential), a
-workflow-parity check, an internal documentation link checker, and the AI-review queue consumer.
+workflow-parity check, an internal documentation link checker, and the break-glass review launcher.
 
 ### The written record
 
@@ -186,7 +186,7 @@ No agent graded its own homework at any point in the two weeks.
   not a 32-repository sweep with 32 reviews.
 - **Silence when healthy.** The weekly audit says nothing while the fleet is clean, which is
   what makes it worth reading when it speaks.
-- **Two AI accounts, not one.** Implementation and review are separated by account, model,
+- **Two AI identities, not one.** Implementation and review are separated by identity, model,
   repository and skill — the property that makes an AI-reviewed merge mean anything at all.
 
 ### What went wrong, and is on the record

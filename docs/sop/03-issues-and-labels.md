@@ -288,18 +288,18 @@ Classify **every issue when it is created**. Use GitHub's default labels:
 
 ### AI-review labels
 
-Three labels serve the AI-review stage ([topic 10](10-ai-review.md)) — one to *request* a
+Three labels serve the AI-review stage ([topic 10](10-ai-review.md)) — one to *require* a
 review, one to mark what a review *produced*, and one to say a review was **inherited** rather
-than requested:
+than run again:
 
 | Label | Color | Goes on | Means |
 |---|---|---|---|
-| `needs-ai-review` | `fbca04` | A **pull request** | The AI-review stage is requested — apply it **and request review from `main-wolfpack`** — and it must complete before this PR merges. `main-wolfpack` removes it when it submits `APPROVE`; the implementer never does ([topic 10](10-ai-review.md)). |
-| `codex-review` | `5319e7` | An **issue** | Filed by the **AI Reviewer** from a review run — a P0/P1 finding that falls **outside** the reviewed PR's scope. |
-| `sop-fanout` | `bfdadc` | A **pull request** | The PR claims [topic 10's byte-identical fan-out carve-out](10-ai-review.md#the-byte-identical-fan-out-carve-out): its changed set is byte-identical to a template set whose own review **passed** in `wp-github-sop`, whose PR number it names, so it **inherits** that review. It carries **neither `needs-ai-review` nor a review request** — one sweep must not send 35 requests to one account. |
+| `needs-ai-review` | `fbca04` | A **pull request** | The AI review must clear before this PR merges. Apply it when opening the PR; it stays on through the merge, and the implementer never removes it ([topic 10](10-ai-review.md#the-review-loop)). |
+| `codex-review` | `5319e7` | An **issue** | Filed by the **AI Reviewer** from a break-glass review run — a P0/P1 finding that falls **outside** the reviewed PR's scope. |
+| `sop-fanout` | `bfdadc` | A **pull request** | The PR claims [topic 10's byte-identical fan-out carve-out](10-ai-review.md#the-byte-identical-fan-out-carve-out): its changed set is byte-identical to a template set whose own review **passed** in `wp-github-sop`, whose PR number it names, so it **inherits** that review. It does **not** carry `needs-ai-review`. |
 
 > **`sop-fanout` and `needs-ai-review` never appear on the same PR.** One says a review is
-> pending, the other says a review already happened and cites it. Any hand edit, any conflict
+> needed, the other says a review already happened and cites it. Any hand edit, any conflict
 > resolution, or any path outside the template set voids the fan-out claim and the PR takes the
 > full stage under `needs-ai-review` ([topic 10](10-ai-review.md#what-voids-it)).
 
@@ -321,7 +321,7 @@ than requested:
 | `fixed-on-develop` | `0e8a16` | Fix merged to develop; open pending verification against real data. |
 | `critical` | `b60205` | Blocks a core workflow or risks data loss; jumps the backlog. |
 | `codex-review` | `5319e7` | Filed by the AI Reviewer (Codex) from a review run — P0/P1 finding outside a PR's scope. |
-| `needs-ai-review` | `fbca04` | PR requests the AI-review stage (topic 10) before merge — applied with a review request to `main-wolfpack`, removed by `main-wolfpack` on `APPROVE`. |
+| `needs-ai-review` | `fbca04` | PR needs the AI review (topic 10) before merge; the implementer never removes this label. |
 | `sop-fanout` | `bfdadc` | Byte-identical fan-out of a reviewed template; inherits the source PR's review (topic 10). |
 
 Run [`scripts/bootstrap-labels.sh`](../../scripts/bootstrap-labels.sh) to instantiate all

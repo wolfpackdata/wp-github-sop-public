@@ -26,10 +26,7 @@
 # script and topic 03 differ, topic 03 wins: fix the script to match it, never the reverse
 # (#191).
 #
-# Known open difference: needs-ai-review is deliberately NOT synced to topic 03's current text,
-# whose apply and removal clauses name main-wolfpack. That description changes when the gate
-# accepts the native Codex review (#209) and topic 10 moves to one path (#210); topic 03 and this
-# script take the new text together, in that change.
+# GitHub rejects a label description over 100 characters, so topic 03's text must fit that.
 
 set -euo pipefail
 
@@ -58,9 +55,9 @@ ensure_label "critical"         "b60205" "Blocks a core workflow or risks data l
 
 # --- AI-review labels (docs/sop/10-ai-review.md) -------------------------------
 ensure_label "codex-review"    "5319e7" "Filed by the AI Reviewer (Codex) from a review run — P0/P1 finding outside a PR's scope."
-ensure_label "needs-ai-review" "fbca04" "PR requests the AI-review stage (topic 10) before merge"
-# The fan-out marker: this PR inherits an already-merged review instead of requesting one, so it
-# carries NEITHER needs-ai-review NOR a review request. Description text of record:
+ensure_label "needs-ai-review" "fbca04" "PR needs the AI review (topic 10) before merge; the implementer never removes this label."
+# The fan-out marker: this PR inherits an already-merged review instead of taking its own, so it
+# does not carry needs-ai-review. Description text of record:
 # docs/sop/03-issues-and-labels.md, "Custom labels — create-if-missing summary".
 ensure_label "sop-fanout"      "bfdadc" "Byte-identical fan-out of a reviewed template; inherits the source PR's review (topic 10)."
 

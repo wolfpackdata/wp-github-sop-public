@@ -36,7 +36,7 @@ Full definitions: `docs/sop/09-roles-and-permissions.md`.
 | **Admin** | The **only** role that approves and merges into `main`. Confirms every version bump, authorizes every release, may verify and close **any** issue, and is the only role that may override a blocking finding. |
 | **Maintainer** | **Merges PRs into `develop`** (self-merge). Runs fix/update rounds, sets the round boundary, writes the round report, proposes the bump. No `main` approve, no `main` merge. |
 | **Contributor** | Opens PRs; files issues; verifies and closes the issues **they** reported. Merges nothing of anyone else's. |
-| **AI Reviewer** | Codex, posting as its own account **`main-wolfpack`** (org member, team `ai-reviewers`, **triage** — it cannot push or merge), with a **`[codex]` prefix on every comment it posts**. Reviews PRs and **submits the review with a verdict**; files `[Codex Review]` issues for out-of-scope P0/P1 findings; never closes issues. **Never edits what it reviews, and its approval never satisfies the `main` gate.** |
+| **AI Reviewer** | Codex. **Native route:** its GitHub review, posted by `chatgpt-codex-connector[bot]`. **Local route** (interim, for a PR the native review cannot clear): the account **`main-wolfpack`** (**triage** — it cannot push or merge), with a **`[codex]` prefix on every comment**; it **submits a verdict** and files `[Codex Review]` issues for out-of-scope P0/P1 findings. Never closes issues. **Never edits what it reviews, and its approval never satisfies the `main` gate.** |
 | **AI Implementer** | Claude Code, running under **the human's own GitHub identity** — its commits, PRs, and merges *are* that human's, with exactly that human's permissions. Opens PRs and self-merges into `develop` for the Maintainer; files and labels issues; **never closes an issue; never bumps without the Admin's confirmation.** |
 
 Two situational words replace first-person vocabulary: the **Requester** is whoever asked for the work ("stop and
@@ -130,7 +130,14 @@ path outside the template set voids it** — full stage. It is **never** a "smal
 skipped. It may auto-merge (squash) into `develop` once the gate is green; on a `main`-only repo it is **listed, never merged** — the **Admin** merges it (`gh pr merge
 <N> -R "$REPO" --merge --admin`) on his own instruction naming the list, with a provenance comment. Never loosen `sop-main`.
 
-**The label IS the request (#116).** The gate workflow turns `needs-ai-review` into a review request to `main-wolfpack` itself — once per head SHA,
+**Label every other review-required PR `needs-ai-review`, whichever route clears it.**
+
+**Native route — use it first.** Codex reviews on PR open, on draft → ready, and on an `@codex review` comment; **never on a push, so comment `@codex review`
+after every push.** A completed review of the head SHA with no unresolved findings turns the gate green **with the label still on**. Answer and resolve its
+threads yourself. The native route never clears a PR that changes any `AGENTS.md` or adds or removes a `Code Review Rules` heading: that PR takes the local route (interim,
+until wolfpackdata/wp-github-sop-public#214) or the Admin's written override.
+
+**Local route.** The gate workflow turns the `needs-ai-review` label into a review request to `main-wolfpack` itself (#116) — once per head SHA,
 never on `unlabeled`, a `sop-fanout` PR or a fork, loud on a 422 naming the `ai-reviewers` team. `--add-reviewer` is now the **fallback** (a gate
 predating #116, a fork, a failed run) and is harmless otherwise — the job skips a reviewer already requested. `sop-audit.sh`'s **Reviewer** column
 names the repos still reading `pending-tag`.
@@ -147,7 +154,7 @@ rather than asks**. `codex exec` is the **non-interactive** form and `< /dev/nul
 review posts as **`main-wolfpack`**, and **every comment, review body, and inline comment is still prefixed `[codex]`** with the summary carrying **"produced by Codex ·
 run `<run-id>`"** — the account names the credential, the prefix names the agent, and neither replaces the other.
 
-**Respond in two places — both required.** `claude-summary.md` is the reviewer's prose handoff — **read-only for the implementer**; the
+**On the local route, respond in two places — both required.** `claude-summary.md` is the reviewer's prose handoff — **read-only for the implementer**; the
 response JSON is the durable record, and the PR comment is what a human reading the PR sees:
 
 ```bash
@@ -159,12 +166,13 @@ gh pr comment <N> -R "$REPO" --body-file .code-review-runs/<run-id>/response-sum
   **`deferred`** links the issue carrying it forward.
 - **An open P0 or P1 blocks the merge — by convention, not by machine.** Either **resolve** it (push the fixes, then a **re-review scoped to the
   P0/P1 findings only** against the new head SHA — not a fresh full review — **in the same run folder**, appending `codex-verdicts.json`, no new run
-  id, one round), **or** the **Admin** overrides with a reason written in the PR: `gh pr comment <N> -R "$REPO" --body "Admin override: <reason>"` —
+  id, one round; native route: `@codex review`), **or** the **Admin** overrides with a reason written in the PR: `gh pr comment <N> -R "$REPO" --body "Admin override: <reason>"` —
   also the only way a risk-tiered PR merges with **no** review.
-- **P2 and P3 never block.** Every P2 is filed as an issue **or** accepted in the PR with a stated reason; P3s live only in the review summary.
-- **The stage ends in a submitted verdict** — `APPROVE` (no open P0/P1) or `REQUEST_CHANGES` — and on `APPROVE` **`main-wolfpack`
+- **P2 and P3 never block by severity.** Every P2 is fixed, filed as an issue **or** accepted in the PR with a stated reason; P3s live only in the review summary. On the native route a finding you rejected, or a P2 you did not fix, still holds the gate: hand it to the **Admin** for the written override, not to another `@codex review`.
+- **The local route ends in a submitted verdict** — `APPROVE` (no open P0/P1) or `REQUEST_CHANGES` — and on `APPROVE` **`main-wolfpack`
   removes `needs-ai-review` itself. You never remove it.** After `REQUEST_CHANGES`: fix, push, post the dispositions, re-request
-  with `gh pr edit <N> -R "$REPO" --add-reviewer main-wolfpack`, re-review scoped. Merge once the label is off — the required context `needs-ai-review must be clear` is a **commit status** that sits at `state: pending` while the label is on, never red, and the workflow *run* concludes `success` throughout, so read the check (`gh pr view <N> --json mergeStateStatus` → `BLOCKED`), never the run list. A gate run that concludes `failure` is a real defect — don't merge past it.
+  with `gh pr edit <N> -R "$REPO" --add-reviewer main-wolfpack`, re-review scoped.
+- **Merge once the required check is green — read the check, not the label.** `needs-ai-review must be clear` is a **commit status** that sits at `state: pending` until the label is off or a clean native verdict covers the head SHA, never red, and the workflow *run* concludes `success` throughout, so read the status (`gh pr view <N> --json mergeStateStatus` → `BLOCKED`), never the run list. A gate run that concludes `failure` is a real defect — don't merge past it.
 - **A `gh pr merge` refusal on a green-looking PR means the gate is broken — fix the gate, never route around it** (#122). "The base branch policy prohibits the merge" is enforcement of a real,
   unsatisfied requirement — the exact defect #122 fixed was a gate whose context the ruleset could not see while every check on the PR looked green. Diagnose with
   `gh api "repos/$REPO/commits/<head>/statuses"`, `gh api "repos/$REPO/commits/<head>/check-suites"` and `gh api "repos/$REPO/rulesets/rule-suites?ref=refs/heads/develop"`.
@@ -279,7 +287,7 @@ duplicate**, the changelog. Full procedure: `docs/sop/runbooks/fix-round.md`.
   timeline records it. Say so; do not call it a second pair of eyes.
 - **Merge with a merge commit — never squash:**
   ```bash
-  gh pr merge -R "$REPO" <PR> --merge      # NOT --squash; do NOT --delete-branch   (label already off)
+  gh pr merge -R "$REPO" <PR> --merge      # NOT --squash; do NOT --delete-branch   (gate check already green)
   ```
   Squashing creates a commit on `main` that is **not an ancestor of `develop`**, so later releases re-diff old
   history and the round's `vX.Y.Z` tag stays unreachable from `main`. The merge commit makes promotion genuine — the
@@ -350,7 +358,7 @@ link first:** dead → warn the Requester, search the teamspace for the *Wolfpac
 | Commit message | Conventional Commit **with an area scope** |
 | Merge into `develop` | **Squash**, delete branch |
 | Merge into `main` | **Merge commit** (`--merge`), keep branch |
-| Who reviews? | `develop`: Maintainer self-merges, **Reporter** reviews post-merge · **risk-tiered `develop` PR: the AI Reviewer `main-wolfpack`, before merge (required; release PR too — else optional), verdict submitted, label removed by it on `APPROVE`** · `main`: AI review **then** the **Admin's** approval. An open P0/P1 blocks the merge |
+| Who reviews? | `develop`: Maintainer self-merges, **Reporter** reviews post-merge · **risk-tiered `develop` PR: the AI Reviewer, before merge (required; release PR too — else optional), until the gate check is green** · `main`: AI review **then** the **Admin's** approval. An open P0/P1 blocks the merge |
 | Closing an issue | **Never** via keywords. `#N` / `Refs #N`; the **Reporter** closes after verifying, Admin as fallback |
 | After merge to `develop` | `fixed-on-develop` on every issue the PR **delivered** — branch number, or its `Delivers:` lines; `Refs` labels nothing |
 | Version bump | Round triggers it, impact sizes it, **the Admin confirms it** |

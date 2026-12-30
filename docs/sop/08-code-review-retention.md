@@ -8,8 +8,9 @@ This policy originated with the SetMaster release reviews (see the
 external review that gates a `develop` → `main` release (see
 [commits & PRs](02-commits-and-prs.md) and the [release runbook](runbooks/release.md)).
 
-**The evidence pack this policy retains is the AI-review stage's run folder.** Every review
-run under [AI review](10-ai-review.md) — risk-tiered `develop` PR or release PR — writes to
+**The evidence pack this policy retains is a break-glass review's run folder.** The native Codex
+review leaves none: its record is the pull request itself. Every
+[break-glass review](10-ai-review.md#break-glass--the-local-review) writes to
 `.code-review-runs/<run-id>/` in the reviewed repo, which is **git-ignored and never
 committed**. **That run folder is the reviewer's only writable location** — the repository
 above it is readable and unwritable, and a write outside it fails rather than asks — so the
@@ -26,7 +27,7 @@ the application repo still gets only a sanitized summary.
 
 ## The private review archive — retain indefinitely
 
-For every release review, retain indefinitely in a **private review archive**:
+For every release review that ran break-glass, retain indefinitely in a **private review archive**:
 
 - `claude-summary.md`
 - `findings.json` — **canonical source of truth**

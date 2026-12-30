@@ -2,10 +2,8 @@
 
 **The reviewer is the model that did not write the code.** An implementer signing off on its
 own work proves nothing, so this SOP adds one stage no implementer can perform: the **AI
-Reviewer** — Codex, posting as its own GitHub account **`main-wolfpack`** through that account's
-minimal-scope token, every comment prefixed `[codex]` — reads a pull request cold, forms
-its own view of the diff before it reads anyone's rationale, and hands back findings it can
-demonstrate. It never edits what it reviews, and its approval never satisfies the `main` gate
+Reviewer** — Codex, through its native GitHub review — reads a pull request cold and reports
+findings it can demonstrate. Its verdict never satisfies the `main` gate
 ([roles & permissions](09-roles-and-permissions.md)). This is not a second opinion bolted onto
 the end of a PR; it is the only structural pre-merge check the `develop` self-merge model has.
 
@@ -31,340 +29,196 @@ already reviewed and merged in `wp-github-sop` **inherits** that review instead 
 — [the carve-out](#the-byte-identical-fan-out-carve-out) below states the evidence it must carry,
 what voids it, and how it merges. It stays risk-tiered; only the *second* review is skipped.
 
-## How to request one
+## The review loop
 
-**Label the PR `needs-ai-review`. The label is now the whole request** — the workflow turns it
-into a review request to `main-wolfpack` — then create the run folder and run `codex exec -p
-review` with that folder as its working directory.
-
-```bash
-REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"   # resolve from git, never guess
-gh pr edit <N> -R "$REPO" --add-label needs-ai-review
+```
+PR opens with needs-ai-review ─► Codex reviews it (chatgpt-codex-connector, in OpenAI's cloud)
+                              ─► Claude answers every finding on the PR
+                              ─► after every push: comment `@codex review`
+                              ─► the gate reads the verdict at the head SHA ─► merge
 ```
 
-**The `--add-reviewer main-wolfpack` flag is still correct and still supported. It is now a
-fallback, not a requirement**, and adding it changes nothing when the automation is working: the
-request job skips a reviewer already requested rather than notifying twice
-([the automatic request](#the-automatic-request--the-label-is-the-request)). Type it when the
-automation cannot run — a repo whose gate predates it, a fork PR, a run that failed:
+The loop is identical from a local session, a cloud session and a phone: no step needs a
+particular machine. Step by step: the [AI-review runbook](runbooks/ai-review.md).
+
+1. **Open the PR with the label.** The label is what makes the gate hold the merge; the review
+   itself starts when the PR opens or a draft is marked ready.
+
+   ```bash
+   gh pr create -R "$REPO" --base develop --label needs-ai-review --title "…" --body-file body.md
+   ```
+
+2. **Answer every finding, on its own thread** — `fixed` (naming the commit), `rejected` (saying
+   why the failure scenario does not hold) or `deferred` (linking the issue) — then resolve the
+   thread. A finding that is not fixed goes to
+   [the Admin's override](#when-the-admins-written-override-is-the-way-through), not to another review. The app does not resolve its own threads, and the gate does not read them.
+3. **After every push, comment `@codex review`.** Nothing re-reviews on a push. The verdict is
+   pinned to a commit, so every push makes it stale and returns the gate to pending.
+4. **Read the gate, not the label.** The label stays on through the merge; the check
+   `needs-ai-review must be clear` says whether the stage is done.
+
+The skills that carry the implementer's half are the wp-core plugin's **`github-gitflow`** and
+**`codex-review-response`**. No hook is part of this loop: its controls are the gate, the
+rulesets and the app's own identity.
+
+### What clears the gate
+
+For a PR carrying `needs-ai-review`, the gate reads the app's summary comment — one per PR, edited
+in place, with a hidden `<!-- codex-review-state:v1 {...} -->` marker — and publishes `success`
+when **all four** hold:
+
+1. the comment is the app's — `user.type == Bot` **and** `performed_via_github_app.slug ==
+   chatgpt-codex-connector` (anyone can type the marker; only the app can post as the app);
+2. `code_review.status == completed`;
+3. `code_review.commit_sha` equals the PR head SHA;
+4. `code_review.has_unresolved_findings` is `false`.
+
+Anything else leaves the status **pending**: no app comment, an unparseable or unknown-version
+marker, two app comments that disagree, or a failed read.
+
+- **The gate never writes the label.** Its token can read the PR and nothing more.
+- **The parser lives in the workflow** and is exercised by
+  [`scripts/check-codex-verdict.py`](../../scripts/check-codex-verdict.py) `--self-test` on
+  every pull request; `--pr <owner/repo> <N>` runs it against a live PR.
+- **Carriers need `issue_comment: [created, edited, deleted]`** so the gate re-reads the verdict
+  when the app edits its comment. A carrier without it still reads the verdict on every
+  `pull_request` event, so it fails closed — the clear waits for the next push or label
+  change. GitHub runs `issue_comment` workflows from the default branch's copy of the carrier.
+
+### When the Admin's written override is the way through
+
+The override is a comment on the PR, after which the Admin takes the label off:
 
 ```bash
-gh pr edit <N> -R "$REPO" --add-label needs-ai-review --add-reviewer main-wolfpack
+gh pr comment <N> -R "$REPO" --body "Admin override: <reason>"
 ```
 
-> **Until the Admin moves `workflows-v1`, the fleet is still on the two-flag command.** The source
-> repo runs the request job the moment it merges to `develop` (its caller is a local path); the
-> other 35 repos get it when the tag moves ([the ref policy](#the-ref-policy--workflows-v1-and-who-moves-it)).
-> `scripts/sop-audit.sh`'s **Reviewer** column says which state a given repo is in — `Y` requests
-> automatically, `pending-tag: <ref>` does not yet.
+| Case | Why no native verdict clears it |
+|---|---|
+| **A rejected finding** | The implementer never argues a finding away with the model that raised it. State the reason on the thread and hand it to the Admin. |
+| **A P2 filed or accepted instead of fixed** | A P2 does not block by [severity](#severity-rubric), but the gate reads one flag — any unresolved finding — and cannot see severity. |
+| **A PR that edits the review rules** | Codex reads its rules from the PR's own head, so a PR that changes any `AGENTS.md` or `AGENTS.override.md`, or adds or removes a `Code Review Rules` heading, never clears natively. The match is on the whole file on purpose: narrowing it needs contents no carrier's token can read. |
+| **No review ran** | The app is down, or the PR has to merge without one. |
 
-#### The automatic request — the label *is* the request
+**Until #214 changes the gate, a [break-glass](#break-glass--the-local-review) `APPROVE` by
+`main-wolfpack` also clears a PR that edits the review rules, or one the app could not review.**
+After #214 the override is the only path for a PR that edits the review rules.
 
-Ry's ruling of 2026-09-02 made the review request part of asking for the review rather than a
-second thing to remember. The two halves are not the same fact and both are still applied:
+## Break-glass — the local review
 
-| | What it is | What it does |
+**Use it when the cloud review is down, when the Admin wants a deep audit, or, until #214, for a PR
+that edits the review rules. It is never the ordinary route, and it gets no new features.** The
+commands are [runbook §5](runbooks/ai-review.md#5-break-glass--the-local-review).
+
+| Invocation | Where its findings go | What it does to the gate |
 |---|---|---|
-| `needs-ai-review` (label) | the **gate** | the commit status `needs-ai-review must be clear` sits pending while it is on — unless [the native Codex verdict](#a-second-path-the-native-codex-verdict-available-not-yet-the-default) clears it at the head SHA; **this** is what blocks the merge |
-| review request to `main-wolfpack` | the **assignment** | puts the PR in the reviewer's queue; a review request **cannot block anything** |
+| `codex exec -p review` on a machine with the `review` profile | A submitted PR review, plus the [run folder](#the-handoff-contract) | An `APPROVE` takes the label off, which clears the gate, **until #214**. After that it clears nothing. |
+| `codex exec --cloud` | Back to the caller, never to the PR | Nothing |
 
-Forgetting the second used to fail in the quietest way this SOP has: the gate still blocked, the
-PR still looked correctly labelled, and the review was simply never assigned — nothing anywhere
-reported it, and the queue just stalled. So the `request-review` job in the reusable gate
-(`.github/workflows/ai-review-gate.yml`) makes the request whenever the label lands. What it does,
-and the four things it deliberately does not:
+After #214 a break-glass review leaves findings only; the gate clears on a later native review or
+on the Admin's written override. Commenting `@codex review` is not break-glass: it is the native
+review, posted by the app.
 
-- **Fires on `labeled` with `needs-ai-review`**, and on `opened` / `reopened` when the label is
-  already there. The second half is not redundant: a PR created with the label in one breath
-  (`gh pr create --label needs-ai-review`) fires **no** `labeled` event at all.
-- **At most one request per (PR, head SHA)**, and it takes two guards because GitHub moves the
-  state between them. It skips when the reviewer is **already in `requested_reviewers`**, and it
-  skips when the reviewer has **already submitted a review of that exact head SHA** — GitHub
-  *clears* the pending request the moment a review is submitted, so without the second guard,
-  re-labelling after an `APPROVE` would ask for a review of bytes already reviewed. A **push** is
-  new bytes, so the next label lands a genuine new request: that is the scoped re-review flow
-  working as written, not a duplicate.
-- **Never on `unlabeled`.** The label is the gate; the request is an assignment. A submitted review
-  clears the request by itself, a still-pending one is a truthful state, and withdrawing a request
-  mid-review would delete the reviewer's own queue entry for work already underway.
-- **Never on `synchronize`.** A push while the label is on is the implementer answering findings.
-  The scoped re-review is re-requested **by hand** when the fixes are ready; re-requesting on every
-  push would notify `main@` once per commit, which is how an automated request stops being read.
-- **Never on a `sop-fanout` PR.** A byte-identical fan-out inherits its source PR's review and
-  carries neither the label nor a request — one sweep must not put 35 requests in one queue
-  ([the byte-identical fan-out](#the-byte-identical-fan-out-carve-out)).
-- **Never on a fork PR**, where the token is read-only and the POST cannot succeed. It says so as
-  a `::notice`, not an error: the gate job already fails loudly on the same condition in the same
-  run, and a second error would double the failure mail for one fact.
-- **Never the PR author** — GitHub 422s, and would be right to.
-- **It fails loud on a 422**, naming the cause: `main-wolfpack` can only be requested on a
-  repository it can already read, which it gets from the org team **`ai-reviewers`** at **triage**
-  ([roles & permissions](09-roles-and-permissions.md)). Add the repo to that team and re-apply the
-  label. A swallowed failure here would be indistinguishable from a working automation nobody is
-  watching, which is the state the job exists to end.
+- **The run folder is created first, by the requester.** `-C "$RUN"` needs the directory to exist,
+  and the reviewer's sandbox is rooted at it.
+- **`codex exec` is the non-interactive form**, and `< /dev/null` keeps it from blocking on stdin.
+  Never script interactive `codex -p review`.
+- **The prompt text is owned by
+  [`wp-codex-sop`](https://github.com/wolfpackdata/wp-codex-sop-public)`/skills/wp-independent-review`**;
+  this topic fixes only the shape around it.
+- **It ends in a verdict, submitted as one GitHub PR review.** `REQUEST_CHANGES` when a P0 or P1
+  is open, `APPROVE` when none is. A bare comment has not ended it.
+- **One full pass and one scoped re-review, then the Admin.** The re-review covers the P0/P1
+  dispositions only, in the same run folder. There is no third round.
 
-**The request job cannot touch the gate's verdict.** The two jobs share one trigger and one label
-and nothing else: separate `if:`, separate `concurrency:` group, and separate token scope —
-`publish-gate-status` gets `statuses: write` + `pull-requests: read`, `request-review` gets
-`pull-requests: write` and no `statuses` at all. The caller grants the union and each job narrows
-it, which is why a caller stub now declares `pull-requests: write` where it declared `read`
-before. A stub left on `read` still gates correctly and 403s on the request, by name. `checks:`
-left the union in #122, when the gate stopped publishing a check run
-([how the required context resolves](#how-the-required-context-resolves--the-newest-status-wins)).
+### Who a break-glass review posts as
 
-```bash
-REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
-SHA="$(gh pr view <N> -R "$REPO" --json headRefOid -q .headRefOid)"
-RUN=".code-review-runs/<version>-$(date +%Y%m%d-%H%M)"      # run id carries the reviewed version
-mkdir -p "$RUN"
-codex exec -p review -C "$RUN" "Use the wp-independent-review skill. Review PR #<N> of $REPO (head $SHA) against its acceptance criteria. The repository root is two levels above your working directory (../..): read it, never write it. Write findings.json, claude-summary.md, manifest.md here." < /dev/null
-```
+**`main-wolfpack`**, the `review` profile's own account: org member, team `ai-reviewers`,
+**triage** and nothing more, so it cannot push, merge or change settings. Its token lives in a
+`GH_CONFIG_DIR` of its own and never displaces a human's credential. The account is retired at
+cutover; a break-glass review then posts nothing to GitHub, and the implementer carries its
+findings to the PR.
 
-- **Both halves are still applied — the label is now what applies them.** The label is what the
-  gate reads and what makes "this PR is waiting on the review stage" visible in a PR list; the
-  review request is the *assignment*, and it puts the PR in `main-wolfpack`'s review queue. They
-  deliberately carry the same information — see [Labels](#labels) and
-  [the automatic request](#the-automatic-request--the-label-is-the-request).
-- **The run folder is created first, by the requester — not by the reviewer.** `mkdir -p "$RUN"`
-  precedes the invocation because `-C "$RUN"` needs the directory to exist, and because the
-  reviewer's sandbox is rooted *at* that folder: it could not create its own home.
-- **That folder is the reviewer's working directory and its only writable location.** The
-  repository above it is readable and unwritable, and a write outside it **fails rather than
-  asks** — see [Independence](#independence) for why that distinction is the whole design.
-- `codex exec` is the **non-interactive** form, and `< /dev/null` keeps it that way so the run
-  cannot block waiting on stdin. (Interactive `codex -p review` is for a human sitting at a
-  prompt; never script it.)
-- **The prompt text inside the quotes is owned by
-  [`wp-codex-sop`](https://github.com/wolfpackdata/wp-codex-sop-public)`/skills/wp-independent-review`**,
-  not by this topic. What this topic fixes is the *shape* around it: the label, the run folder
-  created first, `-C` into it, `< /dev/null`, and the three output files landing there.
-- **`needs-ai-review` comes off only when the reviewer submits `APPROVE`, and only
-  `main-wolfpack` takes it off** — the label means *pending*, not *reviewed*. The implementer
-  never removes it; the Admin's written override is the one other path
-  ([What blocks a merge](#what-blocks-a-merge)).
-
-### The trigger — `review_requested` for `main-wolfpack` (Stop 7b, 2026-09-04)
-
-Everything above describes a review a person or an agent asks for by hand. **What starts a review
-without anybody remembering to** was the open question, ranked but deliberately unanswered until
-the loop had run manually twice. It is now answered:
-
-> **Admin ruling, Stop 7b, 2026-09-04:** *"confirm review_requested"*
-
-**One trigger is implemented and no other.** Nothing fires on `labeled`, no schedule is installed,
-and no hook launches a review. The rejected candidates and the reasoning are on
-[Multi-Model task 10](https://app.notion.com/p/3cac70e5c7b4813cb5e4c663fe6e8577); what follows is
-only what exists.
-
-**The event, and its producer.** The trigger is the `pull_request` `review_requested` event with
-`requested_reviewer.login == main-wolfpack`. Nothing new had to be built to emit it: the
-`request-review` job in the reusable gate has derived that request from the `needs-ai-review`
-label since #117 ([the automatic request](#the-automatic-request--the-label-is-the-request)), and
-the re-request Claude makes after pushing fixes emits it again for the scoped re-review. **One
-event covers both halves of the loop** — the first pass and the verification pass — which is
-exactly what `labeled` cannot do, since a re-review adds no label.
-
-**The consumer, and why it is not a GitHub Action.** Codex authenticates against a ChatGPT
-account. A hosted runner has no way to hold that credential, so the listener runs on the
-reviewer's own box: **`scripts/review-queue.sh`**. It reads the same state GitHub holds for the
-event — the open review request — with
-`gh search prs --review-requested=main-wolfpack --state=open`. **That poll is the event's
-transport, not a second trigger**; it costs nothing while the queue is empty, needs no inbound
-webhook, and survives the box being asleep, at the price of latency. Running the command by hand
-stays the break-glass path and is what `--pr` gives you.
-
-**What the script does, in order, before anything runs.** For each pull request in the queue it
-prints one classification line — `<repo>#<N> <kind> head=<sha7> reason=<…>` — and, for the two
-kinds that would launch something, the exact run folder and `codex exec` invocation it would use:
-
-| Kind | When | What it means |
-|---|---|---|
-| `full` | `main-wolfpack` has submitted no review, **or** its only review is an `APPROVE` pinned to a SHA that is no longer the head | a first pass, in a **new** run folder `.code-review-runs/<version>-<YYYYMMDD-HHMM>-<slug>` |
-| `verification` | exactly one submitted review, `CHANGES_REQUESTED`, and `needs-ai-review` still on | the scoped re-review, **in the first pass's own folder** — located by the SHA that pass pinned in its `manifest.md`; no new run id and no `mkdir` (#92) |
-| `done` | an `APPROVE` by `main-wolfpack` at the **current** head | the round is closed; nothing to run |
-| `cap` | **two or more** submitted reviews and no `APPROVE` at the head | hand to the Admin — see below |
-| `skip` | a `sop-fanout` pull request, a fork head, a draft, no trusted local clone, a clone on the wrong branch or carrying uncommitted work, a `CHANGES_REQUESTED` whose label has already been taken off, or a verification pass whose first-pass folder cannot be found | the reason is printed, and it is never silent |
-| `error` | a GitHub read failed | see below — nothing is classified from missing data, and the pass exits non-zero |
-
-**It fails loud, never open.** Every GitHub read is materialised and its exit status checked
-before anything is parsed, because the two failure modes are indistinguishable from success
-otherwise. **An unreadable review history is not "no reviews"** — swallowed, it classifies `full`,
-so a rate limit or an outage on a pull request that already had two reviews would start exactly
-the third round the cap exists to prevent. **An unreadable queue is not an empty queue** —
-swallowed, an unattended `--watch` loop reports itself healthy while nothing moves. Both now
-print the failure and exit non-zero. The same instinct governs the live launcher: a `full` pass
-creates its folder, and a **verification pass never creates anything** — if the first pass's
-`findings.json` or `claude-review-response.json` has gone between classification and launch, it
-refuses rather than handing the reviewer an empty directory and a prompt pointing at files that
-are not there.
-
-**The round cap is enforced at the trigger.** The stop condition allows one full pass and one
-verification pass. Two submitted reviews without an `APPROVE` at the head is `cap`, and the script
-refuses to start a third round — the cap becomes a property of the launcher instead of something
-trusted to a prompt. That is the single largest reason this event was chosen over the others: it
-names the pull request and the head SHA, so the count is knowable before a model is spent.
-
-**A `sop-fanout` pull request never reaches it twice over.** A fan-out carries neither the label
-nor a request ([the fan-out carve-out](#the-byte-identical-fan-out-carve-out)), so the event is
-never emitted for one; the script still skips it by label, because a trigger and a carve-out that
-agree only by construction are one refactor away from disagreeing.
-
-**The never-unattended lines it honours.** It never merges, never labels or unlabels — the
-`needs-ai-review` label comes off only on `main-wolfpack`'s own `APPROVE`, or by the Admin's
-written override — never posts a comment or a review, never starts a third round, never closes an
-issue, never touches `main`, and never bumps a version. **It launches nothing by default:** the
-default is a dry run, `--run` is opt-in, and leaving it running unattended — a `--watch` loop, a
-scheduled task, a hook — is the Admin's call, not the loop's.
-
-**Identity, fail closed.** The queue is read **as the human**. The script refuses to start, with
-exit code 2, if `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR` is set in its environment, or if
-`gh api user` is anything but `ryan-wolfpack`. It never sets or exports any of the three; the
-reviewer's credential is reached only inside Codex's `review` profile, which the script never
-opens. Naming all three matters — a guard that pattern-matched `GH_CONFIG_DIR` alone would miss
-the `GH_TOKEN` path entirely.
-
-**The commands.**
-
-```bash
-scripts/review-queue.sh                                       # dry run over the org queue
-scripts/review-queue.sh --repo wolfpackdata/wp-github-sop-public     # dry run, one repository
-scripts/review-queue.sh --pr wolfpackdata/wp-github-sop-public#112   # break-glass, one pull request
-scripts/review-queue.sh --run                                 # launch at most one review
-scripts/review-queue.sh --run --watch 900                     # re-read the queue every 15 minutes
-scripts/review-queue.sh --self-test                           # fixture-driven regression cases
-```
-
-It exits **0** when the pass classified everything it read, **1** on a usage error or a failed
-read or launch, and **2** when the identity guard refused.
-
-`--run` takes a lock under `~/.wolfpack/review-queue/` and holds it for the whole review, so a
-second review can never start while one is in flight; the review's output lands in
-`codex-exec.log` inside its own run folder. `--clone-root` (default `c:/wp`) says where the
-trusted clones live: the reviewer reads the diff from a local checkout because `gh pr diff`
-returns 403 for its credential, which is why a missing, mis-branched or dirty clone is a skip
-rather than a review of bytes nobody proposed.
-
-### Who the reviewer posts as — one account, and the `[codex]` prefix
-
-**The stage runs end to end.** `gh` authenticates inside the review envelope as of 2026-08-30
-([`wp-codex-init` #18](https://github.com/wolfpackdata/wp-codex-init-public/pull/18) and
-[#21](https://github.com/wolfpackdata/wp-codex-init-public/pull/21)): the reviewer has its own
-`GH_CONFIG_DIR` at `~/.codex/gh-reviewer` holding a **file-based** token, because the Windows
-credential manager is unreachable from inside a sandbox and a keyring token produced a silent
-`HTTP 401` — a `gh` that started, looked configured, reached `api.github.com`, and failed anyway.
-Granting that one directory was **verified not to weaken the quarantine**: a write to the
-repository above the run folder is still refused as a hard failure.
-
-**The reviewer posts as one account of its own: `main-wolfpack`.** It is the single non-human
-GitHub account on the team — a member of the `wolfpackdata` org, on the team `ai-reviewers`, with
-**triage** permission and nothing more (Admin ruling, 2026-09-02). Humans keep exactly one account
-each, and the AI Implementer still runs under the human's own login; **the reviewer is the one
-exception, and it is deliberate.** A dedicated account buys four things the prefix alone cannot:
-a distinguishable author on every review, an account a **review request can be assigned to**, its
-own token to scope and rotate, and a permission ceiling **below every human's** — it cannot push,
-merge, or change settings, so it cannot alter what it reviews even if something went wrong.
-
-> An earlier version of this SOP ruled out a dedicated reviewer account permanently. That was the
-> position from 2026-08-31 until the org migration completed on 2026-09-02 and a second seat made
-> the account cheap. **This paragraph supersedes it.**
-
-**The account says *who posted*; the text still says *which agent wrote*.** Both are required —
-an account names the credential, and one credential could in principle drive more than one agent,
-so provenance stays doubled and is not decorative:
+The account names the credential and the text names the agent, so both are required:
 
 | What | Marker |
 |---|---|
-| Every comment, review body, and inline comment the reviewer posts | **`[codex]` prefix** |
-| The one summary comment, additionally | **`produced by Codex · run <run-id>`** |
-| Issues the reviewer files | **`[Codex Review]` title prefix**, reserved for it |
+| Every comment, review body and inline comment | **`[codex]` prefix** |
+| The summary, additionally | **`produced by Codex · run <run-id>`** |
+| Issues it files | **`[Codex Review]` title prefix**, reserved for it |
 
-A **prefix** on GitHub, because a PR timeline is scanned down the left edge; Notion takes a
-` [codex]` **suffix**, because a comment there is read as prose. The difference is deliberate —
-the marker goes where the reader's eye already is.
+On GitHub the marker is a prefix; in Notion it is a ` [codex]` suffix.
 
-In a PR timeline or a release checklist this reads **"AI review by Codex, run `<run-id>`
-(submitted by `main-wolfpack`)"** — a statement of how the system works, not a caveat about a gap.
+### The request job
 
-> **Independence never came from the account, and identity now adds to it.** It comes from the
-> envelope — the reviewer did not write the code and *cannot* write the code, because the run
-> folder is its only writable location and a write above it fails rather than asks. The triage
-> ceiling is a second, independent reason the same thing is true. See
-> [Independence](#independence).
+The gate workflow's `request-review` job still turns the label into a review request to
+`main-wolfpack`. **The request is an assignment for the break-glass route: it blocks nothing,
+nobody has to act on it, and #214 removes it.** Until then:
+
+- It fires on `labeled` with `needs-ai-review`, and on `opened` / `reopened` when the label is
+  already there; never on `unlabeled` or `synchronize`, on a `sop-fanout` PR, on a fork PR, or
+  for the PR's own author.
+- It asks at most once per (PR, head SHA). A scoped re-review is re-requested by hand.
+- It fails loud on a 422, naming the cause: `main-wolfpack` must already read the repo through the
+  `ai-reviewers` team.
+- **It cannot touch the gate's verdict**: separate `if:`, separate `concurrency:` group, and
+  `pull-requests: write` with no `statuses` scope. A caller stub therefore declares
+  `pull-requests: write`; one left on `read` still gates correctly and 403s on the request.
+
+### `scripts/review-queue.sh` — one pull request, by hand
+
+`scripts/review-queue.sh --pr <owner/repo>#<N>` classifies one pull request for a break-glass
+review and prints the exact run folder and invocation; `--run` launches it. **`--watch` is
+retired**: the native review needs no machine polling a queue. Name the PR with `--pr`; the
+unscoped queue lists every labelled PR, because the request job asks for all of them.
+
+- **It launches nothing by default**, and never merges, labels, comments, closes an issue or
+  touches `main`.
+- **It refuses a third round.** Two submitted reviews with no `APPROVE` at the head is `cap`, and
+  goes to the Admin.
+- **It fails loud, never open.** An unreadable review history is not "no reviews" and an unreadable
+  queue is not an empty one; both exit non-zero. Every skip prints its reason.
+- **A verification pass creates nothing.** It runs in the first pass's folder and refuses when that
+  folder's findings or response file is missing.
+- **It runs as the human**: it exits 2 if `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR` is set, or
+  if `gh api user` is not `ryan-wolfpack`.
+- **`--run` holds a lock** under `~/.wolfpack/review-queue/` for the whole review, and reads the
+  diff from a clean trusted clone on the PR's branch; anything else is a skip.
 
 ## What blocks a merge
 
-**An open P0 or P1 finding blocks the merge by convention — the implementer resolves it, or the
-Admin overrides with a stated reason written in the PR.**
+**An open P0 or P1 finding blocks the merge — the implementer fixes it, or the Admin overrides
+with a stated reason written in the PR.**
 
-- **The stage ends in a verdict, submitted as one GitHub PR review.** `main-wolfpack` posts a
-  single review through `POST /repos/{owner}/{repo}/pulls/{n}/reviews`, carrying the inline
-  comments and the summary body. **The verdict turns on exactly one question — is a P0 or P1
-  open?** `event` is **`REQUEST_CHANGES`** when one is and **`APPROVE`** when none is. P2 and P3
-  never block, so a review whose worst finding is a P2 still submits `APPROVE`. A verdict is not
-  optional: a stage that ends in a bare comment has not ended.
-- **`APPROVE` is the verdict; ["review passed"](#review-passed) is the merge condition, and they
-  are not the same test.** *Review passed* additionally requires every P2 to be filed or accepted
-  in writing — which can only happen **after** the review publishes the P2, so the reviewer could
-  not certify it even in principle. Removing the label asserts the verdict, not the P2
-  dispositions; those belong to the implementer, and whoever merges checks them.
-- **The label comes off only on `APPROVE`, and only `main-wolfpack` takes it off.** After
-  `REQUEST_CHANGES` the label stays and the merge stays blocked; the implementer fixes, pushes,
-  posts dispositions, and **re-requests** `main-wolfpack` — GitHub clears a review request the
-  moment a review is submitted, so the re-request is what puts the PR back in the queue — and the
-  scoped re-review, **run in the same run folder** ([the handoff contract](#the-handoff-contract)),
-  ends in a verdict again. **The implementer never removes the label**, whatever
-  the findings say. The Admin's written override is the only other way it comes off. The gate
-  itself can still clear with the label on, by [the native Codex verdict](#a-second-path-the-native-codex-verdict-available-not-yet-the-default) alone.
-- **The reviewer's `APPROVE` is a stage verdict, not a merge approval.** It never satisfies the
-  `main` ruleset and it is not the Admin's approval ([Independence](#independence)).
 - **The stage is enforced; the severity judgement is not.** A required status check —
   `needs-ai-review must be clear`, published by the reusable
   [`.github/workflows/ai-review-gate.yml`](../../.github/workflows/ai-review-gate.yml), which
   every repo reaches through one of the three
-  [carriers](#how-the-fleet-carries-the-gate--one-reusable-workflow-three-carriers) — **stays
-  pending** while `needs-ai-review` is on the PR, so the merge button is disabled until the label
-  comes off — or until [the native Codex verdict](#a-second-path-the-native-codex-verdict-available-not-yet-the-default) clears it with the label on. **It gates on the label, not on the findings:** the check cannot read
-  `findings.json`, and saying otherwise would overstate it. Taking the label off is the deliberate
-  act that says the stage is done, and it is the role honouring the rule below that decides
-  whether it *is* done. The one verdict it does read is the native Codex review's, pinned to the
-  head SHA ([the second path](#a-second-path-the-native-codex-verdict-available-not-yet-the-default)).
-- **Pending, never failed — and the difference is not cosmetic** (#97). The workflow's job
-  concludes `success` unless the PR uses a
-  [closing keyword](#a-closing-keyword-fails-the-gate); the gate state lives in a **commit status** it publishes against
-  `github.event.pull_request.head.sha`: `state: pending` while the label is on, `state: success`
-  once it is off — or, label on, on a clean native Codex verdict at the head SHA. A pending required check disables the merge button exactly as well as a failing
-  one, and it sends no failure notification. The earlier design reported a `failure` to describe a
-  healthy, expected state — a workflow lying about its own outcome so that a side effect
-  landed — and, firing on every `opened` / `synchronize` / `labeled` event across the fleet, it
-  produced roughly **201 "PR run failed: AI review gate" email threads in 14 days** (measured
-  2026-09-01), burying the genuine CI failures the same mailbox carries. A filter would have
-  hidden both. Four consequences worth writing down:
-  - **The review-stage state is never `failure` or `error`, and never `success` while the label
-    is on — with one explicit exception:** [the native Codex verdict](#a-second-path-the-native-codex-verdict-available-not-yet-the-default), a
-    completed review of the head SHA with no unresolved findings, publishes `success` with the label
-    still on. Pending is the only state that blocks without lying. The one `failure` the gate
-    publishes is a true statement about the PR, not a stage still to run: a
-    [closing keyword](#a-closing-keyword-fails-the-gate) in it. (Under the check-run design the
-    same trap was `conclusion: neutral`, which GitHub counts as *passing* — a neutral gate would
-    have looked correct and been open everywhere at once.)
+  [carriers](#how-the-fleet-carries-the-gate--one-reusable-workflow-three-carriers) — stays
+  **pending** while `needs-ai-review` is on the PR, until [the native verdict](#what-clears-the-gate)
+  clears it at the head SHA or the label comes off.
+- **The implementer never removes the label**, whatever the findings say. Only the Admin does, with
+  a written override; until #214, so does `main-wolfpack` when it submits a break-glass `APPROVE`.
+- **No AI verdict is a merge approval.** Neither the app's clean review nor a break-glass `APPROVE`
+  satisfies the `main` ruleset or stands in for the Admin's approval ([Independence](#independence)).
+- **A clean verdict is not ["review passed"](#review-passed).** Whoever merges also checks that
+  every P2 was disposed of.
+- **Pending, never failed** (#97). The workflow's job concludes `success` unless the PR uses a
+  [closing keyword](#a-closing-keyword-fails-the-gate); the gate state lives in a **commit status**
+  on the head SHA. A pending required check disables the merge button exactly as well as a failing
+  one, sends no failure mail, and does not lie about the workflow's own outcome.
+  - **The review-stage state is never `failure` or `error`.** The one `failure` the gate publishes
+    is a true statement about the PR: a closing keyword in it.
   - **The job that publishes it is named `publish-gate-status`, not the context.** The status
-    context is what the ruleset requires; the job name is not, and the two must not compete.
-  - **A run of this workflow that concludes `failure` is now a real defect** — the context did not
+    context is what the ruleset requires; the two must not compete.
+  - **A run of this workflow that concludes `failure` is a real defect** — the context did not
     land in the state the job intended, or the token could not write it — or the PR uses a
     closing keyword, which the annotations name. Do not merge past it.
-  - **It is a commit status and not a check run, and that is a measurement** (#122). See [how the
-    required context resolves](#how-the-required-context-resolves--the-newest-status-wins).
-- **Fork PRs: the gate cannot publish, and that is fail-closed — and the reusable form does not
-  improve it.** GitHub issues a read-only token for a `pull_request` event on a PR from a fork
-  whatever the `permissions:` block says. The token is issued against the **caller's** event and
-  passed down to the called workflow exactly as issued, so a stub inherits the same read-only
-  token and there is nothing a caller-side `permissions:` block can do about it. The status
-  cannot be published; the required context is then *expected and never reported* and the
-  merge is blocked. Correct by construction — a fork PR must not be able to open the gate — but it
-  is a wall, not a workflow: push the branch to the repository itself and open the PR from there.
-  The workflow names the fork case in its run log rather than leaving an opaque 403.
-  (`pull_request_target` carries write permission and is a well-known footgun; not worth it for a
-  fleet with no fork traffic. `fixed-on-develop.yml` documents the same gap for the same reason.)
+- **Fork PRs fail closed.** GitHub issues a read-only token for a `pull_request` event from a fork
+  whatever the caller's `permissions:` block says, so the status cannot be published, the required
+  context is *expected and never reported*, and the merge is blocked. Push the branch to the
+  repository itself and open the PR from there. (`pull_request_target` carries write permission and
+  is a well-known footgun; not worth it for a fleet with no fork traffic.)
 - <a id="a-closing-keyword-fails-the-gate"></a>**A closing keyword fails the gate** (#144). On
   every run, label or no label, the gate reads the PR's **title** and **body** live, and its
   **commit messages** when the base is the default branch (the only base where GitHub acts on
@@ -379,10 +233,8 @@ Admin overrides with a stated reason written in the PR.**
   [`scripts/check-closing-keywords.sh`](../../scripts/check-closing-keywords.sh) `--self-test` on
   every pull request. A carrier without `edited` in its trigger list still scans on every push
   and label change, but misses a body reworded in between until the next one.
-- **Hooks were considered and rejected for this.** A hook runs on the developer's machine, binds
-  one model at a time, and is trusted by the process it is meant to constrain — it can advise an
-  agent and cannot gate a merge button. **Put the enforcement where the effect lands:** the forge
-  gates merges, the sandbox gates writes, hooks gate turns.
+- **No hook is a control here.** A hook runs on one machine and is trusted by the process it is
+  meant to constrain. The forge gates merges and the sandbox gates writes.
 - **The check must be marked required per repo, in both rulesets** — `sop-develop` and
   `sop-main`, since a release PR takes the review too and the gate is what makes skipping it
   visible ([roles & permissions](09-roles-and-permissions.md#three-protection-states--know-which-one-you-are-in), #69).
@@ -401,12 +253,11 @@ Admin overrides with a stated reason written in the PR.**
   **This repo runs its own reusable file by local path** (#52, #105). Across the fleet the
   carrier rides the retrofit tooling — teaching
   [`scripts/retrofit-repo.sh`](../../scripts/retrofit-repo.sh) to install workflow templates lands
-  with the labeling workflow in #51, because both need the same new capability; since #105 that
+  with the labeling workflow in #51, because both need the same new capability; that
   script *derives* which of the two shapes a repo gets from the repo's own visibility. The
   ruleset half is the **Admin** running
   [`scripts/bootstrap-org-rulesets.sh`](../../scripts/bootstrap-org-rulesets.sh)
-  `--repo <owner/repo>`, which now emits the `required_status_checks` rule rather than omitting
-  it. **Require the check in a repo that does not yet carry a carrier and every merge blocks**
+  `--repo <owner/repo>`, which emits the `required_status_checks` rule. **Require the check in a repo that does not yet carry a carrier and every merge blocks**
   on a check that is *expected and never reported*
   ([roles & permissions](09-roles-and-permissions.md#the-two-rulesets)).
 - **Both halves are measured, separately, by
@@ -418,66 +269,16 @@ Admin overrides with a stated reason written in the PR.**
   pre-#105 full copy, which every repo reads until the sweep runs) · `drift:` (it calls the
   source and is not the stub template — a repo running its own edition of the caller). Presence
   alone can never see that last one, which is why the shape is measured and not assumed.
-- **The override is written down, in the PR itself**, so it is auditable:
-
-  ```bash
-  gh pr comment <N> -R "$REPO" --body "Admin override: <reason>"
-  ```
-
 - **An Admin override is also how a risk-tiered PR merges without the review at all** — same
-  escape hatch, same requirement that the reason be written in the PR. That is not a new rule;
-  it is the rule above applied to a missing review instead of an open finding.
-- **P2 and P3 never block** (see ["Review passed"](#review-passed)).
+  escape hatch, same requirement that the reason be written in the PR.
 - **Exactly one named exception exists to the stage itself** — [the byte-identical fan-out
-  carve-out](#the-byte-identical-fan-out-carve-out) below, where the review being cited already
-  happened on those exact bytes. It is an *inherited* review, not a waived one. Besides it and
-  the Admin's written override, the one other way the gate opens is [the native Codex
-  verdict](#a-second-path-the-native-codex-verdict-available-not-yet-the-default) below — which is
-  a review, not an exception to one.
-
-### A second path: the native Codex verdict (available, not yet the default)
-
-**The gate can also clear on the native Codex GitHub review, additively** (#209). Nothing above
-changes: the label path (`main-wolfpack` removes `needs-ai-review` on `APPROVE`) and the Admin's
-written override keep working exactly as written, and they stay the **default** until the cutover
-in wolfpackdata/wp-core `docs/CLOUD-ARCHITECTURE.md`; dropping `main-wolfpack` is a separate change
-(#214).
-
-For a PR carrying `needs-ai-review`, the gate also reads the `chatgpt-codex-connector` app's
-summary comment, whose hidden `<!-- codex-review-state:v1 {...} -->` marker was measured in
-wolfpackdata/wp-codex-sop-public#61, and publishes `success` when **all four** hold:
-
-1. the comment is the app's — `user.type == Bot` **and** `performed_via_github_app.slug ==
-   chatgpt-codex-connector` (anyone can type the marker; only the app can post as the app);
-2. `code_review.status == completed`;
-3. `code_review.commit_sha` equals the PR head SHA;
-4. `code_review.has_unresolved_findings` is `false`.
-
-Anything else leaves the status **pending**: no app comment, an unparseable or unknown-version
-marker, two app comments that disagree, or a failed read. **A PR that changes any `AGENTS.md`
-(or adds or removes a `Code Review Rules` heading) never clears on this path** — Codex reads its
-rules from the PR head, so such a PR takes the label path or the Admin. That is wider than "edits
-the section" on purpose: narrowing it needs the file contents, which no carrier's token can read.
-
-- **The label stays on.** A native clear turns the status green without anyone removing the
-  label, and the gate job never writes it: its token can read the PR and nothing more. Because
-  the label stays, **every push makes the review stale** and the gate drops back to pending —
-  and the native review does **not** re-run on a push. Comment `@codex review` after each fix
-  push.
-- **Review threads are not part of it.** The app does not resolve its own threads; the
-  implementer resolves them when answering, and the gate does not read them.
-- **The parser lives in the workflow** and is exercised by
-  [`scripts/check-codex-verdict.py`](../../scripts/check-codex-verdict.py) `--self-test` on
-  every pull request; `--pr <owner/repo> <N>` runs it against a live PR.
-- **Carriers need `issue_comment: [created, edited, deleted]`** so the gate re-reads the verdict
-  when the app edits its comment. A carrier without it still reads the verdict on every
-  `pull_request` event, so it fails closed — the clear simply waits for the next push or label
-  change. GitHub runs `issue_comment` workflows from the default branch's copy of the carrier.
+  carve-out](#the-byte-identical-fan-out-carve-out), where the review being cited already
+  happened on those exact bytes. It is an *inherited* review, not a waived one.
 
 ### How the required context resolves — the newest status wins
 
 **The gate publishes its required context as a COMMIT STATUS, not as a check run.** That is a
-measurement, not a preference, and it cost five merges to learn (#122).
+measurement, not a preference (#122).
 
 **A check run belongs to a check suite, and the Checks API gives the caller no say in which one.**
 GitHub binds an API-created check run to the app's **existing** suite for that head SHA. Measured
@@ -508,10 +309,6 @@ the status carries a `target_url` to the run that wrote it and the run writes a 
 
 **The job asserts what it wrote is what counts.** After publishing, it re-reads the newest status
 for the context and fails loud unless that is the status it just wrote, in the state it intended.
-Under the check-run design there was no such assertion, and its absence is why the defect survived
-five merges: the step read itself back with `filter=latest`, which returned the stranded run
-identically on a head that evaluated `pass` and one that did not. The job went green, the checks
-tab looked perfect, and the required context read `expected`.
 
 **Reading it back yourself, on any PR:**
 
@@ -552,20 +349,11 @@ the PR body** (`Admin override: <reason>`, the same escape hatch as everywhere e
 **and the rule-suite id recorded wherever the work is being tracked.** A bypass nobody wrote down
 is indistinguishable from a gate that worked.
 
-> **History, not instruction.** Between #99 and #122, five risk-tiered merges into `develop` —
-> #99, #107, #103, #111, #112 (rule suites 3937895487, 3938767047, 3939867151, 3940028680,
-> 3940425311) — landed over a failing required check on that REST path, with no written override,
-> because nobody knew a skip was happening. Each was reviewed and carried an `APPROVE`, so no
-> unreviewed diff shipped. The post-migration runbook's earlier guidance (*"diagnose, then REST,
-> never `--admin`"*) is **superseded by this section** and should be read as a record of what
-> happened, not as a procedure.
-
 ### How the fleet carries the gate — one reusable workflow, three carriers
 
 **The logic of both SOP workflows lives in exactly one place: `wp-github-sop`, as reusable
-`on: workflow_call` workflows.** Changing the gate is one edit in one repo plus moving one tag.
-It is no longer 35 pull requests, 35 review requests into one queue, and a fan-out that never
-clears (#105).
+`on: workflow_call` workflows.** Changing the gate is one edit in one repo plus moving one tag,
+not one pull request and one review per repo.
 
 A repo does not carry the logic. It carries a **carrier**, and there are exactly three:
 
@@ -749,12 +537,8 @@ lands. The carve-out says something narrower, and only about *where the review h
 happened at the source, on these exact bytes, and running it again on a copy produces no
 information a reviewer did not already give.
 
-**A named exception with a measured cause — not a general escape.** The v1.1.0 retrofit opened
-roughly **35 risk-tiered PRs carrying one identical diff**, each labeled `needs-ai-review`; the
-queue never cleared. The 2026-09-02 `CODEOWNERS` sweep opened **34 PRs byte-identical to the
-source reviewed in [#73](https://github.com/wolfpackdata/wp-github-sop-public/pull/73)** and merged every
-one under a **per-PR written Admin override**, because this carve-out did not exist. A rule routed
-around thirty-four times in one afternoon needs a stated exception, not more overrides.
+**A named exception, not a general escape.** It exists because one sweep opens one identical,
+risk-tiered diff in every repo.
 
 #### The evidence the PR must carry
 
@@ -766,6 +550,11 @@ machine-checkable:
 | **The source PR** | The `wp-github-sop` PR number where this exact template set was reviewed and merged — supplied as **`--source-pr <N>`**, with the **source SHA the review was pinned to** (`commit_id` on the review object), both written into the PR body. A source is a PR that is **merged**, in **`wp-github-sop`**, whose stage [**review passed**](#review-passed), **on the exact commit whose bytes are being copied**. Unmerged, elsewhere, never reviewed, merged over an open P0/P1 under an Admin override, or reviewed at one commit and merged with later template bytes at another — none of those is a source. |
 | **The template path(s)** | Every path in the changed set, each named against the template it was copied from. A changed path with no template behind it voids the claim. |
 | **The proof of byte-identity** | A **normalized-bytes** comparison of every changed file against its template, **LF/CRLF-safe**: line endings are normalized before hashing, and nothing else is. A Windows checkout makes a naive `cmp` disagree with a correct one, so the normalization is stated rather than assumed. **What gets hashed depends on how the file is produced** — the three cases below; a changed file that fits none of them voids the claim. |
+
+> **The script reads "passed" from a break-glass verdict only.** `scripts/retrofit-repo.sh`
+> accepts a source PR when `main-wolfpack`'s latest submitted review on it is an `APPROVE` pinned to
+> the merged head. It does not read the native verdict, so a PR meant as a fan-out source also needs
+> that `APPROVE`; without it the script refuses the claim and the fan-out PRs take the full stage.
 
 > **"Normalized" means line endings, and only line endings.** Not whitespace, not a trailing
 > newline, not "semantically the same YAML". The moment normalization starts forgiving a
@@ -817,16 +606,13 @@ each path is in — and the template set below is not all one case:
 > file that claims the carve-out, which is what this paragraph asked for; what it does not do is
 > pretend the spliced output is reviewable.
 
-#### The marker: `sop-fanout`, and the two things it replaces
+#### The marker: `sop-fanout`, instead of `needs-ai-review`
 
 - **Label the PR `sop-fanout`** (`bfdadc` — [issues & labels](03-issues-and-labels.md)). It is the
   machine-readable statement that this PR claims the carve-out, and it is what a sweep's tooling
   and a fleet PR list key on.
-- **Apply neither `needs-ai-review` nor a review request.** Those two together *are* the request
-  ([How to request one](#how-to-request-one)), and this PR is not requesting a review — it is
-  citing one. **The request matters as much as the label here:** the AI Reviewer is an account,
-  `main-wolfpack`, so one sweep under the ordinary rule puts **35 review requests** in one queue
-  and 35 notifications in one mailbox.
+- **Do not apply `needs-ai-review`.** That label asks the gate to hold the merge for a review, and
+  this PR is not waiting on one — it is citing one.
 - The gate reads the *absence* of `needs-ai-review`, so `needs-ai-review must be clear` is green
   from the start. That is intended, and it is exactly why `sop-fanout` exists as its own marker: a
   PR carrying no labels at all is indistinguishable from an ordinary low-risk PR, and this one is
@@ -834,7 +620,7 @@ each path is in — and the template set below is not all one case:
 
 #### What voids it
 
-Any of these, and the PR takes the **full stage** — `needs-ai-review`, the review request, a
+Any of these, and the PR takes the **full stage** — `needs-ai-review` and a
 review:
 
 - **Any hand edit.** One character typed into a copied file, for any reason, and the bytes are no
@@ -888,21 +674,20 @@ to.
 
 ## Where findings land
 
-**Findings land as a PR review on the reviewed PR — inline comments on the diff lines plus one
-summary comment — and only out-of-scope P0/P1 findings become GitHub issues.**
+**Findings land on the reviewed PR as inline comments on the diff lines, and only an out-of-scope
+P0/P1 finding becomes a GitHub issue.** In-scope findings are fixed in the PR under review, never
+filed instead.
 
-**On the PR** — the default, and where nearly everything stays:
+- **The native review** posts one inline comment per finding, each with a severity, and keeps one
+  summary comment naming the reviewed commit. A clean review posts no inline comment.
+- **A break-glass review** posts one submitted review: the inline comments plus a summary body with
+  counts by severity, the run id, the reviewed SHA and a mandatory **"what was not covered"**
+  section. *An unstated gap reads as a clean bill of health, and that is how a review does real
+  damage.*
 
-- **Inline comments** on the diff lines the findings are about.
-- **One summary comment**, carrying:
-  - **counts by severity** (P0 / P1 / P2 / P3),
-  - the **run id**,
-  - the **reviewed SHA**,
-  - and a mandatory **"what was not covered"** section. *An unstated gap reads as a clean bill
-    of health, and that is how a review does real damage.*
-
-**As an issue** — only for a **P0 or P1 finding outside the reviewed PR's scope**: a real
-defect the review happened to find, which this PR is not the place to fix.
+**An out-of-scope P0/P1** — a real defect this PR is not the place to fix — becomes an issue. For a
+native finding the implementer files an ordinary issue and links it on the thread. A break-glass
+reviewer files its own:
 
 | Element | Value |
 |---|---|
@@ -911,11 +696,7 @@ defect the review happened to find, which this PR is not the place to fix.
 | First line of the body | `<!-- codex-fingerprint: <fingerprint> -->` — a hidden marker so a later run dedups instead of re-filing |
 | Issue references | **Plain only** (`#N` / `Refs #N`). **Never** `Closes` / `Fixes` / `Resolves` ([issues & labels](03-issues-and-labels.md)) |
 
-- **Search before filing.** Duplicates are worse than silence; the fingerprint marker exists so
-  that search is exact.
-- **In-scope findings are never filed as issues** — they are fixed in the PR under review.
-- **The evidence pack stays under `.code-review-runs/<run-id>/`**, git-ignored, retained per
-  [code-review retention](08-code-review-retention.md).
+**Search before filing**, either way. Duplicates are worse than silence.
 
 ## Severity rubric
 
@@ -923,88 +704,65 @@ defect the review happened to find, which this PR is not the place to fix.
 |---|---|---|
 | **P0** | **Blocks release** — exploitable security hole, data loss, a crash on a core path, or a broken build. | **Blocks the merge.** Filed as an issue, it **also gets `critical`**. |
 | **P1** | **Fix this cycle.** | **Blocks the merge.** |
-| **P2** | **Schedule it** — real, not urgent. | Does not block: becomes an issue **or** is accepted in the PR with a stated reason. |
-| **P3** | **Summary only** — nits, observations, "consider". | Does not block; never filed as an issue. |
+| **P2** | **Schedule it** — real, not urgent. | Does not block by severity: fixed, filed as an issue, **or** accepted in the PR with a stated reason. Unfixed, it still leaves the native verdict unresolved ([the override](#when-the-admins-written-override-is-the-way-through)). |
+| **P3** | **Summary only** — nits, observations, "consider". | Does not block; never filed as an issue. The native review does not post them. |
 
 ## "Review passed"
 
-**A review has passed when there are no open P0 or P1 findings, every P2 is either filed as an
-issue or accepted in the PR with a stated reason, and the P3s live only in the summary
-comment.**
+**A review has passed when there are no open P0 or P1 findings, and every P2 is fixed, filed as an
+issue, or accepted in the PR with a stated reason.**
 
-That is the whole test, and it is the condition for **merging** — checked by whoever merges,
-after the dispositions are in. **It is a wider test than the reviewer's verdict**, which turns
-on open P0/P1 alone ([What blocks a merge](#what-blocks-a-merge)): an `APPROVE` on a review that
-raised a P2 says the stage is done, not that the P2 has been dealt with. So the two are checked
-by different roles at different moments, and neither is a separate approval artifact to collect
-— the AI Reviewer's GitHub approval is never what satisfies a merge gate.
+That is the condition for **merging**, checked by whoever merges, after the dispositions are in. It
+is a wider test than the verdict: a break-glass `APPROVE` on a review that raised a P2 says the
+stage is done, not that the P2 has been dealt with.
 
 ## Labels
 
-Exactly **three** labels belong to this stage — one requests the review, one marks what a review
-produced, one says the review was **inherited** rather than requested:
+Exactly **three** labels belong to this stage:
 
 | Label | Color | On what | Meaning |
 |---|---|---|---|
-| `codex-review` | `5319e7` | Issues | Filed by the AI Reviewer (Codex) from a review run — a P0/P1 finding outside a PR's scope. |
-| `needs-ai-review` | `fbca04` | Pull requests | The PR requests the AI-review stage before merge. Removed by `main-wolfpack` on `APPROVE`. |
-| `sop-fanout` | `bfdadc` | Pull requests | The PR claims [the byte-identical fan-out carve-out](#the-byte-identical-fan-out-carve-out) and inherits the source PR's review. It carries **no** `needs-ai-review` and **no** review request. |
+| `needs-ai-review` | `fbca04` | Pull requests | The PR needs the AI review before merge, so the gate holds it. Never removed by the implementer. |
+| `codex-review` | `5319e7` | Issues | Filed by the AI Reviewer from a break-glass run — a P0/P1 finding outside a PR's scope. |
+| `sop-fanout` | `bfdadc` | Pull requests | The PR claims [the byte-identical fan-out carve-out](#the-byte-identical-fan-out-carve-out) and inherits the source PR's review. It carries **no** `needs-ai-review`. |
 
 [`scripts/bootstrap-labels.sh`](../../scripts/bootstrap-labels.sh) creates all three, idempotently,
 alongside the rest of the SOP label set ([issues & labels](03-issues-and-labels.md)).
 
 > **`sop-fanout` and `needs-ai-review` are mutually exclusive by construction.** One says a review
-> is pending; the other says a review already happened and names it. A PR carrying both is a bug —
+> is needed; the other says a review already happened and names it. A PR carrying both is a bug —
 > either the identity proof failed and the label should be `needs-ai-review` alone, or it held and
 > `sop-fanout` should stand alone.
 
-**A review request is not a label, and never replaces one.** The request to `main-wolfpack`
-assigns the work; the label is what the required check reads. Both rulesets, `sop-audit.sh`, and
-every fleet PR list key on the **label**, and a review request alone cannot block a merge — which
-is exactly why [the request command](#how-to-request-one) applies both in one line.
-
 ## Independence
 
-**Independence is structural, not a promise.** It is preserved by what the AI Reviewer *cannot*
-do, never by its good intentions:
+**Independence is structural, not a promise.**
 
-- **The reviewer never edits the code it reviews.** The run folder
-  `.code-review-runs/<run-id>/` inside the reviewed repo is the reviewer's **working directory
-  and its only writable location**; the repository above it is **readable and unwritable**; and
-  a write outside the run folder **fails instead of asking**. That last clause is the load-bearing
-  one — a sandbox that *prompts* on a blocked write is no boundary at all for a non-interactive
-  run, which either hangs on a question nobody answers or is waved through by whoever is
-  watching. `repo-copy/` and build output stay legal *inside* the run folder; the quarantine is
-  the folder, not the absence of a copy ([code-review retention](08-code-review-retention.md)).
-- **The account that wrote a change never approves it, and the reviewer never writes one.** That
-  is the rule the old "the reviewer never approves the fixes to its own findings" was reaching
-  for. `main-wolfpack` re-reviewing the implementer's fixes to its own findings is the **intended
-  loop**, not a violation — the reviewer did not author those fixes and, holding only triage,
-  could not have. The moment one account both writes and blesses a change, the second opinion is
-  gone; two accounts is what stops that.
-- **The reviewer's approval never counts toward the `main` ruleset.** `.github/CODEOWNERS`
-  names exactly one owner — the Admin — and no agent is ever added to it
-  ([roles & permissions](09-roles-and-permissions.md)). `main-wolfpack` is deliberately not a
-  code owner and never on a bypass list, so its `APPROVE` is a stage verdict and nothing else.
+- **The account that wrote a change never approves it, and the reviewer never writes one.** The app
+  re-reviewing the implementer's fixes to its own findings is the intended loop: it did not author
+  them. So **never ask the app to change code on a pull request it reviews** — one author both
+  writing and blessing a change is no second opinion.
+- **No session holds the app's credential**, so no agent on a machine can post its verdict. The
+  gate checks the app's identity, never the text of the comment.
+- **A break-glass reviewer cannot edit what it reviews.** The run folder is its working directory
+  and its only writable location; the repository above it is readable, and a write there **fails
+  instead of asking**. Its account cannot push either.
+- **No AI verdict counts toward the `main` ruleset.** `.github/CODEOWNERS` names exactly one
+  owner — the Admin — and no agent is ever added to it or to a bypass list
+  ([roles & permissions](09-roles-and-permissions.md)).
 - **An implementer never approves their own PR.** On `develop` that is precisely why self-merge
   is gated on the local/CI suites plus this stage, rather than on a rubber-stamp approval.
-- **The reviewer does not read the implementer's rationale first.** It reads the code and the
-  diff, forms its own view, then treats the implementer's summary as a cross-check.
-
-**Identity now *adds* a protection — it did not create the others.** The AI Reviewer posts as
-`main-wolfpack`, identified additionally by the `[codex]` prefix and the run id
-([above](#who-the-reviewer-posts-as--one-account-and-the-codex-prefix)). The prefix is an
-**attribution** mechanism and attribution was never what made the review independent: every
-bullet above held before the account existed and holds now, because the boundary is the sandbox,
-re-proved on every setup check rather than asserted. What the account contributes is a *second,
-independent* reason the first bullet is true — **the reviewing account cannot push.** Two
-mechanisms, either sufficient, is the point; neither is load-bearing alone.
+- **A break-glass reviewer does not read the implementer's rationale first.** It reads the code and
+  the diff, forms its own view, then treats the implementer's summary as a cross-check.
 
 ## The handoff contract
 
-**Files are the interface.** The reviewer and the implementer do not share a session, so the
-handoff is three files in one run folder — four when a re-review ran — and **this topic names them
-without restating their schemas.**
+**On the native review the PR is the whole record**: the app's comments, the implementer's reply on
+each thread, and the gate's status on the head SHA. There is no run folder.
+
+**On a break-glass review, files are the interface**: three in one run folder, four when a
+re-review ran. This topic names them; their schemas belong to
+[`wp-codex-sop`](https://github.com/wolfpackdata/wp-codex-sop-public).
 
 | File | Written by | Read by | Carries |
 |---|---|---|---|
@@ -1013,46 +771,22 @@ without restating their schemas.**
 | `claude-review-response.json` | **AI Implementer** | Admin / Maintainer | Per finding: **`fixed` / `rejected` / `deferred`**, each with a reason and the commit or PR that carries it. |
 | `codex-verdicts.json` | **AI Reviewer** (re-review only) | Admin / Maintainer | Per **P0/P1** disposition it checked: **`confirmed-fixed` / `not-fixed` / `partially-fixed`**, the delta examined, and whether the failure case was actually run. **Absent from a first pass, and that is normal.** |
 
-**The run folder:**
+A `manifest.md` beside them records the repo, branch, reviewed version, exact commit SHA and
+boundary.
 
-```
-.code-review-runs/<run-id>/
-├─ findings.json                 # canonical, written by the reviewer
-├─ claude-summary.md             # prose handoff, read-only for the implementer
-├─ claude-review-response.json   # the implementer's dispositions, same folder
-├─ codex-verdicts.json           # the re-review's verdicts, same folder — a re-review only
-└─ manifest.md                   # repo, branch, reviewed version, exact commit SHA, boundary
-```
-
-- **`<run-id>` carries the reviewed version** — e.g. `v1.1.0-20260829-0930`. A finding that
-  cannot be traced to the exact code it was made against is not actionable a week later.
+- **The folder is `.code-review-runs/<run-id>/`, and `<run-id>` carries the reviewed version** —
+  e.g. `v1.1.0-20260829-0930`.
 - **A scoped re-review stays in the folder it verifies — no new run id.** It appends
   `codex-verdicts.json` and its own row in `manifest.md`; it never writes a second `findings.json`.
-  One review is one evidence pack: `Test-ReviewArtifacts.ps1` cross-checks only what sits in one
-  folder, so a second run id would split the findings, the dispositions, and the verdicts that
-  answer them across two packs and put the last of them beyond validation. The step-by-step is
-  [runbook §5 (a)](runbooks/ai-review.md).
+  `Test-ReviewArtifacts.ps1` cross-checks only what sits in one folder.
 - **`.code-review-runs/` is git-ignored — per repo.** Never commit a run folder. It is the
   **evidence pack** that [code-review retention](08-code-review-retention.md) governs, and the
   reviewed **commit SHA in `manifest.md` is the canonical source snapshot**.
-- **The ignore line is added one repo at a time, by the Admin** — there is no sweep. A repo that
-  has not had it yet is a repo where a review run would show up as untracked files, so **the line
-  goes in before that repo's first review**, tracked on the Notion task [*0. Before Tasks 1+: fix
-  the review-envelope conflict…*](https://app.notion.com/p/3ccc70e5c7b481de976fe8aa12e46869)
-  (ruling R-0.4). What a new repo starts with is the [new-repo bootstrap
-  runbook](runbooks/new-repo-bootstrap.md)'s job;
+- **The ignore line goes in before a repo's first break-glass review**, one repo at a time, by the
+  Admin. A new repo starts with it ([new-repo bootstrap](runbooks/new-repo-bootstrap.md));
   [`scripts/retrofit-repo.sh`](../../scripts/retrofit-repo.sh) appends it to an existing repo
-  **only when it is already touching that repo for something else** — the ignore line is never
-  by itself a reason to open a PR — and
-  [`scripts/sop-audit.sh`](../../scripts/sop-audit.sh)'s `.gitignore` column is how the rollout
-  is **measured rather than remembered**.
-
-> **The schemas are not this topic's to define.** `findings.json`,
-> `claude-review-response.json` and `codex-verdicts.json` belong to the Codex project —
-> **`wolfpackdata/wp-codex-sop-public`**,
-> [*task 6 — handoff contract*](https://app.notion.com/p/3cac70e5c7b4817eb22beb78995cd842). This
-> SOP names the files, says who writes and reads each, and fixes where they live — **all of them in
-> the one run folder, the re-review's verdicts included**; that project defines their fields.
+  **only when it is already touching that repo for something else**; and
+  [`scripts/sop-audit.sh`](../../scripts/sop-audit.sh)'s `.gitignore` column measures the rollout.
 
 ## What a good finding contains
 
@@ -1062,33 +796,15 @@ Every finding — inline comment, summary line, or filed issue — carries five 
 2. **`file:line`** — where.
 3. **A concrete failure scenario** — the inputs or state, then the wrong output or the crash.
 4. **A severity** (P0–P3).
-5. **A confidence**, and whether it was **verified by execution** or reasoned statically.
-
-> **Execution depends on the machine, not just the reviewer.** On Windows the Codex sandbox runs
-> as a separate account and reaches only **machine-scope** toolchains. A per-user Python, `uv`, or
-> Store `pwsh` does not resolve there, and the review silently degrades to static. The install rule
-> and its probe (`Verify-CodexSetup.ps1 -Envelope`) live in
-> [`wp-codex-init`](https://github.com/wolfpackdata/wp-codex-init-public) `docs/01-install-and-paths.md`.
-> How a run records a tool that won't resolve lives in
-> [`wp-codex-sop`](https://github.com/wolfpackdata/wp-codex-sop-public)
-> `skills/wp-independent-review/references/workspace.md`.
+5. Whether it was **verified by execution** or reasoned statically; a break-glass finding also
+   states a confidence.
 
 > **A finding without a failure scenario is an opinion, and is not filed.** Mark it as an
 > opinion or drop it. Prefer **few high-signal findings** over exhaustive commentary — a noisy
 > reviewer is an ignorable one.
 
-## Out of scope for now
-
-Two things this topic deliberately does **not** do yet:
-
-- **CI-triggered review.** The trigger question is answered and the answer is *not* CI: the
-  consumer runs on the reviewer's box, because Codex authenticates against a ChatGPT account a
-  hosted runner cannot hold —
-  [the trigger](#the-trigger--review_requested-for-main-wolfpack-stop-7b-2026-09-04). What is
-  still out of scope is a review **launched unattended**: `scripts/review-queue.sh` defaults to a
-  dry run, and turning the automation on is the Admin's call, not the loop's.
-- **Gating on the findings themselves.** The required check gates on the **label**
-  ([above](#what-blocks-a-merge)); nothing reads `findings.json` and refuses a merge on an open
-  P0. Doing that means a job that can see the run folder — which is git-ignored and local — so
-  it is a real design question, not a missing line of YAML. Until then the severity judgement
-  stays with the roles, and the label is where that judgement is recorded.
+The native review takes this bar from the `## Code Review Rules` block in each repo's `AGENTS.md`,
+whose canonical text is `review/code-review-rules.md` in
+[`wp-codex-sop`](https://github.com/wolfpackdata/wp-codex-sop-public). On Windows a break-glass review
+runs only what a **machine-scope** toolchain provides; the probe and install rule are in
+[`wp-codex-init`](https://github.com/wolfpackdata/wp-codex-init-public) `docs/01-install-and-paths.md`.

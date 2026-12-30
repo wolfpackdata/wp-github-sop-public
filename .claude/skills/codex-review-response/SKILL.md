@@ -1,6 +1,6 @@
 ---
 name: codex-review-response
-description: Respond to a Codex AI review — read findings.json, verify each finding, write claude-review-response.json and the PR comment, file deferrals, and close out the needs-ai-review label. Use whenever a review run has produced findings and Claude is the implementer answering them: "respond to the review", "the Codex findings", "disposition the findings", "the review came back", or after requesting a review and receiving the run folder. Does not review code — that is the reviewer's half, and the same model must never do both.
+description: Respond to a Codex AI review — read the findings on the PR threads (or findings.json after a break-glass local run), verify each one, answer it, file deferrals, and see the gate check through. Use whenever a review run has produced findings and Claude is the implementer answering them: "respond to the review", "the Codex findings", "disposition the findings", "the review came back", or when Codex comments on a PR or a local run leaves a run folder. Does not review code — that is the reviewer's half, and the same model must never do both.
 ---
 
 # Responding to a Codex review
@@ -12,7 +12,7 @@ manage.
 **The rules of the stage belong to
 [`docs/sop/10-ai-review.md`](../../../docs/sop/10-ai-review.md)** — severity meanings, what
 blocks a merge, the override, where findings land. **The artifact shapes belong to
-`c:/wp/wp-codex-sop/schemas/`.** This skill is the procedure between them; it cites both rather
+`schemas/` in the `wp-codex-sop` repo.** This skill is the procedure between them; it cites both rather
 than restating either.
 
 ## The pull you have to resist
@@ -30,8 +30,19 @@ diligence:
 The test for both is the same and it is not a matter of judgement: **reproduce the failure
 scenario.** A finding you have run is a finding you can dispose of honestly.
 
-## 1. Read in this order
+## 1. Read the findings
 
+**Which review ran decides where the findings are, and where your answers go.**
+
+**Native review — the default.** `chatgpt-codex-connector[bot]` posts one inline comment per
+finding. There is no run folder, so skip the rest of this step and step 3's files:
+
+```bash
+gh api "repos/$REPO/pulls/<N>/comments" --paginate \
+  --jq '.[] | select(.user.login == "chatgpt-codex-connector[bot]") | {id, path, line, body}'
+```
+
+**Break-glass local review** (it leaves `.code-review-runs/<run-id>/`): read in this order.
 **`findings.json` first. `claude-summary.md` second.** The JSON is canonical; the prose is a
 cross-check, and reading it first lets its framing decide what you look at.
 
@@ -63,13 +74,22 @@ Run the failure scenario. Then:
   say that in the reason. It is the most useful thing a response can contain and the most
   commonly lost.
 
-## 3. Write both artifacts
+## 3. Record the dispositions
+
+**Native review:** reply on each finding's own thread with the disposition and its commit, reason
+or issue, then resolve the thread. That is the whole record:
+
+```bash
+gh api "repos/$REPO/pulls/<N>/comments/<comment-id>/replies" -f body="<disposition>"
+```
+
+**Break-glass local review:** write both artifacts.
 
 ```powershell
 # The durable record. Shape and required fields: wp-codex-sop/schemas/
 $RUN = ".code-review-runs/<run-id>"
 # ... write $RUN/claude-review-response.json ...
-c:/wp/wp-codex-sop/scripts/Test-ReviewArtifacts.ps1 -RunFolder $RUN -RequireResponse
+<clone-root>/wp-codex-sop/scripts/Test-ReviewArtifacts.ps1 -RunFolder $RUN -RequireResponse
 
 # The readable half, derived from it. One comment, on the reviewed PR.
 gh pr comment <N> -R "$REPO" --body-file $RUN/response-summary.md
@@ -83,6 +103,9 @@ Your comment carries **no `[codex]` prefix**. That marker is the reviewer's, and
 implementer output destroys the one signal that distinguishes them.
 
 ## 4. Re-review is scoped, and it is the reviewer's
+
+**Native review (`chatgpt-codex-connector[bot]`): comment `@codex review` after every push** — it
+never re-runs on a push. The rest of this section is the local `main-wolfpack` route.
 
 After pushing fixes for P0/P1 findings **and posting the dispositions**, **re-request the
 reviewer** and then run a **scoped re-review against the new head sha, limited to those findings**
@@ -122,22 +145,35 @@ passed. (`wp-codex-init` #22 is the worked example of recording that honestly.)
 **An open P0 or P1 blocks the merge.** Either resolve it, or the **Admin** overrides in writing,
 in the PR, with a reason — and only the Admin.
 
-**You never remove `needs-ai-review`.** `main-wolfpack` removes it when it submits `APPROVE`,
+**You never remove `needs-ai-review`.** On the local route `main-wolfpack` removes it when it submits `APPROVE`,
 and that removal is **the reviewer's assertion that no P0 or P1 is open** — that and nothing
 more. **The P2s are yours:** the reviewer cannot certify that a P2 it has just published was
 filed or accepted, so *review passed* stays a wider test than the verdict
 ([topic 10](../../../docs/sop/10-ai-review.md#review-passed)), and an `APPROVE` on a review that
-raised a P2 does not dispose of it. A required status check gates the merge on the label
+raised a P2 does not dispose of it. The required status check
+`needs-ai-review must be clear` gates the merge: it goes green when the label comes off, or **with
+the label still on** when a completed native review of the head SHA has no unresolved findings. The
+native review never clears a PR that changes any `AGENTS.md` or adds or removes a
+`Code Review Rules` heading; that one takes the local route or the Admin's written override
 (the reusable `.github/workflows/ai-review-gate.yml` in `wp-github-sop`, which every repo reaches
 through a stub or a local copy), so removing it yourself would be forging the reviewer's
 assertion to unblock yourself. The Admin's written override is the only other way it comes off.
 
 ```bash
-gh pr view <N> -R "$REPO" --json labels -q '.labels[].name'   # confirm it is off; do not remove
+HEAD="$(gh pr view <N> -R "$REPO" --json headRefOid -q .headRefOid)"   # read the check, not the label
+gh api "repos/$REPO/commits/$HEAD/status" --jq '.statuses[] | select(.context=="needs-ai-review must be clear") | .state'
 ```
 
-If the reviewer posted with no open P0/P1 but left the label on, the stage did not complete —
-re-run the invocation rather than clearing it. Once the label is off, merge per
+If it is `pending`, the stage did not complete. Never clear the label. What to do depends on why:
+
+- **A finding you `rejected` or `deferred`, or a P2 you accepted instead of fixing (native):** do not
+  ask for another review. Hand the PR to the **Admin**, naming the finding and your reason, for the
+  written override
+  ([topic 10](../../../docs/sop/10-ai-review.md#when-the-admins-written-override-is-the-way-through)).
+- **You pushed and no review covers the new head:** comment `@codex review` (native), or run the
+  scoped re-review in step 4 (local).
+
+Once it is `success`, merge per
 [`github-gitflow`](../github-gitflow/SKILL.md), and `fixed-on-develop` the issues the PR **delivered** — the branch-number issue or the `Delivers:` lines, never a `Refs` citation ([topic 03](../../../docs/sop/03-issues-and-labels.md#what-a-merged-pr-delivers)).
 
 **If `gh pr merge` then refuses a pull request whose checks all look green, the gate is broken —
@@ -150,6 +186,6 @@ the record
 
 ## Retention
 
-The run folder is the evidence pack: `.code-review-runs/` is git-ignored in every repo and
+A native review leaves no pack; the PR is the record. A break-glass run folder is the evidence pack: `.code-review-runs/` is git-ignored in every repo and
 **never committed**. Keep failed and superseded runs that influenced a decision. Full policy:
 [`docs/sop/08-code-review-retention.md`](../../../docs/sop/08-code-review-retention.md).

@@ -120,15 +120,15 @@ any of these tiers:
   `CLAUDE.md` / `AGENTS.md`. A bad rule propagates further than a bad commit.
 
 For those tiers the required pre-merge reviewer is the **AI Reviewer** — the model that did
-*not* write the code. [AI review](10-ai-review.md) covers how to request one, what it
+*not* write the code. [AI review](10-ai-review.md) covers how the review runs, what it
 produces, and where the findings land; the **Admin may additionally require a human
 reviewer** on any change. Everywhere else the review is **advisory** — worth requesting on
 a large diff or when the implementer is unsure.
 
 **One named exception — the byte-identical fan-out.** A PR whose changed set is byte-identical to
 a template set whose own review **passed** in `wp-github-sop`, and which names that source PR,
-**inherits** that review: it is labeled `sop-fanout` and carries neither `needs-ai-review` nor a
-review request ([AI review](10-ai-review.md#the-byte-identical-fan-out-carve-out)). It stays
+**inherits** that review: it is labeled `sop-fanout` and does not carry `needs-ai-review`
+([AI review](10-ai-review.md#the-byte-identical-fan-out-carve-out)). It stays
 risk-tiered — the tier is what the diff touches — and any hand edit, conflict resolution, or path
 outside the template set voids the claim and restores the full stage. It is **not** a small-diff or
 trusted-author escape: nothing about the size of the diff or its author is an input.

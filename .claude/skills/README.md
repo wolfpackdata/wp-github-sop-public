@@ -7,7 +7,7 @@ The Claude Code skills graduated from this SOP. Each lives in `<skill-name>/SKIL
 | `github-gitflow` | Branching, commits, PRs, the AI-review stage, merges, labels, versioning, releases | `docs/sop/` 01, 02, 03, 04, 06, 07, 08, 09, 10 + the runbooks |
 | `create-github-issue` | Filing a well-formed, correctly-labeled, **reviewable** issue | `docs/sop/03-issues-and-labels.md` + `.github/ISSUE_TEMPLATE/` |
 | `new-repo-bootstrap` | Bootstrapping a new repo's `CLAUDE.md`, `AGENTS.md`, and `.github/CODEOWNERS` | `docs/sop/09-roles-and-permissions.md`, `06-repo-resolution.md`, `07-sop-cross-links.md` + `runbooks/new-repo-bootstrap.md` |
-| `codex-review-response` | Answering a Codex review — verifying findings, the dispositions file, the PR comment, re-requesting `main-wolfpack` and the scoped re-review; the reviewer, not you, clears `needs-ai-review` | `docs/sop/10-ai-review.md` + `runbooks/ai-review.md`, paired with `wp-codex-sop`'s `wp-independent-review` |
+| `codex-review-response` | Answering a Codex review — verifying findings, the dispositions file, the PR comment, `@codex review` after every push, and the break-glass route; you never clear `needs-ai-review` | `docs/sop/10-ai-review.md` + `runbooks/ai-review.md`, paired with `wp-codex-sop`'s `wp-independent-review` |
 
 `codex-review-response` is the **implementer's half of the review loop**. Codex's half lives in
 [`wolfpackdata/wp-codex-sop-public`](https://github.com/wolfpackdata/wp-codex-sop-public) — the two skills are
@@ -20,7 +20,7 @@ copied **verbatim** into the new repo, never reconstructed from memory:
 |---|---|---|
 | `assets/CLAUDE.md.template` | `CLAUDE.md` (repo root) | Claude's repo contract — the canonical `owner/repo` pin, both SOP cross-links, the AI-review pointer, and `## What this repo is`. |
 | `assets/AGENTS.md.template` | `AGENTS.md` (repo root) | Codex's repo contract — the same pin, the global `~/.codex/AGENTS.md` precedence rule, both SOPs, the Main identity + ` [codex]` marker, and the same `## What this repo is`. |
-| `assets/CODEOWNERS.template` | `.github/CODEOWNERS` | `* @<admin>` — the Admin's **username** (never the organization), the in-repo half of the Admin `main` gate. The AI Reviewer (`main-wolfpack`) is **never** listed. |
+| `assets/CODEOWNERS.template` | `.github/CODEOWNERS` | `* @<admin>` — the Admin's **username** (never the organization), the in-repo half of the Admin `main` gate. The AI Reviewer is **never** listed. |
 
 **These are live, not drafts.** They are linked into `~/.claude/skills/` so Claude Code loads
 them in every session on that machine — the same pattern as the `notion-*` skills in

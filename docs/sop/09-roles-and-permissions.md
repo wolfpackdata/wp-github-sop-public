@@ -16,17 +16,28 @@ org, and the secrets rule that applies to every role.
 | **Admin** | The org owner — one person (today `@ryan-wolfpack`). | **The only role that approves and merges into `main`.** | May merge. | May verify and close **any** issue. | Confirms every version bump; authorizes every release. |
 | **Maintainer** | A trusted human with write access. | No approve, no merge. | **Merges PRs into `develop`** (self-merge, see below). | Applies `fixed-on-develop`; closes issues they reported. | Runs fix/update rounds, sets the round boundary, writes the round report. Proposes the bump; never applies it unconfirmed. |
 | **Contributor** | Anyone else with write or fork access. | No approve, no merge. | Opens PRs; does not merge others' work. | **Files issues**; verifies and closes the issues they reported. | Neither confirms nor applies. |
-| **AI Reviewer** | Codex, posting as its own account **`main-wolfpack`** — org member, team **`ai-reviewers`**, permission **triage**. Every comment it posts is prefixed **`[codex]`**. | **Reviews; its approval never satisfies the `main` gate.** | Performs the required pre-merge review for risk-tiered changes and **submits it as a PR review with a verdict**. | Files `[Codex Review]` issues for out-of-scope P0/P1 findings ([topic 10](10-ai-review.md)); comments; never closes. | Neither confirms nor applies. |
+| **AI Reviewer** | Codex, through its **native GitHub app, `chatgpt-codex-connector[bot]`**. A [break-glass](10-ai-review.md#break-glass--the-local-review) local review posts as **`main-wolfpack`** instead, until that account is retired at cutover (#214). | **Reviews; its verdict never satisfies the `main` gate.** | Performs the required pre-merge review for risk-tiered changes; the gate reads its verdict at the head SHA. | Files `[Codex Review]` issues for out-of-scope P0/P1 findings on a break-glass run ([topic 10](10-ai-review.md)); comments; never closes. | Neither confirms nor applies. |
 | **AI Implementer** | Claude Code, running under **a human's own GitHub identity**. | Never merges. | Opens PRs and, acting for the Maintainer, self-merges them. | Files and labels issues on the Requester's behalf; **never closes**. | Prepares the bump PR; **never bumps without the Admin's explicit confirmation**. |
 
 > **The AI Implementer has no GitHub identity of its own.** It authenticates as the human
 > running it, so its commits, PRs, and merges *are* that human's — and carry exactly that
 > human's permissions, no more. **The AI Reviewer is the opposite, and it is the only role that
-> is:** it authenticates as `main-wolfpack`, its own account, through that account's
-> minimal-scope PAT (selected per-process with `GH_CONFIG_DIR`, never installed over a human's
-> credential). Its permissions are the account's — **triage**, the least that can submit reviews,
-> add and remove labels, and file and label issues — so they are strictly *below* every human's,
-> and it cannot push, merge, or change settings.
+> is:** it never posts as a human. It posts as the native Codex app, under the app's own
+> installation, and no session on any machine holds its credential. A break-glass review
+> authenticates as `main-wolfpack`, through that account's minimal-scope PAT (selected per-process
+> with `GH_CONFIG_DIR`, never installed over a human's credential). That account holds **triage**,
+> the least that can submit reviews, add and remove labels, and file and label issues — so it
+> cannot push, merge, or change settings.
+
+### Which identity reviews what
+
+| Pull request | AI Reviewer identity | What clears the gate |
+|---|---|---|
+| Any | **The native Codex app**, `chatgpt-codex-connector[bot]` | Its clean review of the head SHA; the `needs-ai-review` label stays on |
+| One that changes an `AGENTS.md` or `AGENTS.override.md`, or adds or removes a `Code Review Rules` heading | The app still reviews it, but reads its rules from the pull request's own head, so its verdict never clears it | The Admin's written override; until #214, also a break-glass `APPROVE` by `main-wolfpack` |
+
+`main-wolfpack` is break-glass only, and #214 removes it from the gate. The rules are
+[topic 10](10-ai-review.md#what-clears-the-gate).
 
 ### Requester and Reporter
 
@@ -83,73 +94,51 @@ The risk-tiered review rider from [commits & PRs](02-commits-and-prs.md) is now 
 - The Reporter (Admin as fallback) also does the **post-merge review** of the PRs that
   merged into `develop` — that is what the label is for.
 
-## GitHub accounts — one per human, plus exactly one for the AI Reviewer
+## GitHub accounts — one per human, plus the break-glass reviewer
 
-**Every human on the team has exactly one GitHub account, and there is exactly one non-human
-account: `main-wolfpack`, the AI Reviewer.** That is the whole roster, and it is the shape the
-Admin ruled on 2026-09-02, after the org migration completed and a second seat existed to spend.
+**Every human on the team has exactly one GitHub account. The only non-human account is
+`main-wolfpack`, the break-glass reviewer, and it is retired at cutover (#214).**
 
 - **Humans: one account each.** Every human runs their own Claude/Codex, and **all AI
   Implementer work is attributed to the human whose account it ran under** — a teammate's
-  assistant is indistinguishable from the teammate, by design. That is unchanged.
-- **The AI Reviewer: one account of its own, `main-wolfpack`.** Org member, team
-  `ai-reviewers`, permission **triage** on every repo. It is the only role with a login no
-  human uses.
+  assistant is indistinguishable from the teammate, by design.
+- **The AI Reviewer is an app, not an account.** `chatgpt-codex-connector[bot]` is a GitHub App
+  installed on the org: it takes no seat, belongs to no team, and cannot be sent a review request —
+  opening the PR, or commenting `@codex review`, is what asks it.
+- **The break-glass reviewer: `main-wolfpack`.** Org member, team `ai-reviewers`, permission
+  **triage** on every repo, with one PAT of its own that is never installed over a human's `gh`
+  credential.
 
-**Why the reviewer gets one when nothing else does** — four properties, none of which a text
-prefix can supply:
-
-1. **A distinguishable author.** A review shows in the timeline as submitted by an account that
-   is never a human, so "was this reviewed independently?" is answered by the timeline itself.
-2. **Something to assign.** A review request can be made to an account and not to a prefix, so
-   `needs-ai-review` is paired with `--add-reviewer main-wolfpack` and the PR lands in a real
-   queue ([topic 10](10-ai-review.md#how-to-request-one)).
-3. **Its own credential.** One PAT, scoped and rotated on its own schedule, never installed over
-   a human's `gh` credential.
-4. **A permission ceiling below every human's.** Triage is the least that can submit reviews,
-   add and remove labels, and file and label issues — so the reviewing account **cannot push**.
-   That is a *second* structural reason the reviewer cannot edit what it reviews, independent of
-   the sandbox.
-
-**Why `needs-ai-review` is kept even though the review request says the same thing.** The
-request is the assignment; the **label is what the machinery reads**. The required check
+**The `needs-ai-review` label is what the machinery reads.** The required check
 `needs-ai-review must be clear`, both rulesets, [`scripts/sop-audit.sh`](../../scripts/sop-audit.sh),
-and every fleet-wide PR listing key on the label — and **a review request cannot block a merge**,
-so dropping the label to avoid the redundancy would quietly remove the only enforcement the stage
-has. Both are applied, in one command ([topic 10](10-ai-review.md#how-to-request-one)).
+and every fleet-wide PR listing key on it. A review request cannot block a merge
+([topic 10](10-ai-review.md#the-review-loop)).
 
-**What `main-wolfpack` may never do:** push to any branch, merge any PR, change repository or
-org settings, hold admin or maintain on any repo, sit on a ruleset bypass list, appear in
-`.github/CODEOWNERS`, or close an issue. Its `APPROVE` is a **stage verdict**, never a merge
-approval, and it never satisfies the `main` gate.
+**What the AI Reviewer may never do, under either identity:** push to a branch it reviews, merge
+any PR, sit on a ruleset bypass list, appear in `.github/CODEOWNERS`, or close an issue.
+`main-wolfpack` also never changes repository or org settings and never holds admin or maintain. An
+AI verdict is a **stage verdict**, never a merge approval, and it never satisfies the `main` gate.
 
-**Provenance stays doubled — the account is not a replacement for the prefix.** The account
-names the **credential** that posted; the text names the **agent** that wrote. So every comment,
-review body, and inline comment the AI Reviewer posts is still prefixed **`[codex]`**, the
-summary still carries `produced by Codex · run <run-id>`, and issues it files still carry the
-reserved `[Codex Review]` title prefix.
+**A break-glass review names its agent in the text as well as the account.** Every comment, review
+body and inline comment is prefixed **`[codex]`**, the summary carries
+`produced by Codex · run <run-id>`, and issues it files carry the reserved `[Codex Review]` title
+prefix.
 
-> **Where the reviewer's mail goes — and why nothing waits on it.** `main-wolfpack` is tied to
-> the mailbox `main@wolfstrategyllc.com`, and **no agent acting as the account can read that
-> mailbox.** GitHub notifications for it reach the human business owner instead. So **nothing in
-> the review loop is triggered by, or waits on, an email**: the label, the review request, the
-> submitted verdict, and the required check are the entire mechanism, and every one of them is
-> visible on the PR. If a step seems to be waiting for a message, it is waiting on nothing —
-> read the PR.
+> **Nothing in the review loop is triggered by, or waits on, an email.** The label, the review, and
+> the required check are the entire mechanism, and every one of them is visible on the PR. No agent
+> can read the mailbox behind `main-wolfpack` (`main@wolfstrategyllc.com`). If a step seems to be
+> waiting for a message, it is waiting on nothing — read the PR.
 
 ### Codex outside the reviewer role
 
 **`main-wolfpack` is the *review profile's* identity, not Codex's identity.** Codex launched
 under any other profile — `write`, `research` — is an **AI Implementer**, running under the
-human's own GitHub account with that human's permissions, exactly like Claude Code. Three things
-belong to the AI Reviewer identity alone and are never used outside it: the `[Codex Review]`
-issue title prefix, the `codex-review` label, and removing `needs-ai-review` from a PR.
+human's own GitHub account with that human's permissions, exactly like Claude Code. The
+`[Codex Review]` issue title prefix and the `codex-review` label belong to the AI Reviewer alone,
+and no implementer, Codex or Claude, ever removes `needs-ai-review`.
 
-**None of this touches the reviewer's independence**, which was never bought with an account:
-it comes from the sandbox the review runs in — the reviewer did not write the code and cannot
-write the code ([topic 10](10-ai-review.md#independence)). The triage ceiling is a second reason
-for the same conclusion, not a replacement for the first. (Notion identity per person is the
-Notion SOP's concern, not this one.)
+What makes the reviewer independent is [topic 10](10-ai-review.md#independence)'s subject. (Notion
+identity per person is the Notion SOP's concern, not this one.)
 
 ## Three protection states — know which one you are in
 
@@ -243,11 +232,9 @@ One canonical file, copied into **every** repo at
 
 - **One pattern, one owner.** Everything is owned by the Admin; there is no per-directory
   ownership table yet. Add owners only as real humans join.
-- **The AI Reviewer is never listed.** `main-wolfpack` is a real account with a real login, so
-  the entry *could* be written — which is exactly why the rule is stated and not merely assumed.
-  Listing it would let an automated `APPROVE` satisfy the `main` gate, and the reviewer's verdict
-  is a **stage** verdict, never the Admin's approval. The account is deliberately kept at triage,
-  off every bypass list, and out of this file.
+- **The AI Reviewer is never listed, under either identity.** Listing it would let an automated
+  verdict satisfy the `main` gate, and the reviewer's verdict is a **stage** verdict, never the
+  Admin's approval. `main-wolfpack` is also kept at triage and off every bypass list.
 - The file is committed even in state (a), where nothing enforces it, so the moment rulesets
   apply the gate is already correct.
 - **It is never inherited from `wolfpackdata/.github`, and there is no org-level substitute.**
@@ -359,8 +346,8 @@ makes "a direct push to `main` is rejected" testable even on a one-person team.
 
 The bypass waives **every** PR rule at once — the approval requirement *and* the required gate
 check — so on a release merge the discipline is: **never merge while `needs-ai-review must be
-clear` is pending.** The routine self-approval bypass happens with the gate green (label off,
-stage closed); a bypass over a check that has not gone green is an AI-review skip and requires the
+clear` is pending.** The routine self-approval bypass happens with the gate green (stage
+closed); a bypass over a check that has not gone green is an AI-review skip and requires the
 Admin's written override in the PR ([topic 10](10-ai-review.md)) — that is what keeps the two
 distinguishable in the timeline.
 
@@ -709,7 +696,7 @@ replaced, the day that switch flipped, 34 rows of settled, deliberate state woul
 the drift issue at once.
 
 **`reviewer` is a named column, and it rode the sweep switch.** It says whether labelling a PR in
-that repo actually reaches `main-wolfpack` (#116, #120). `no-job` has one cause — the repo is
+that repo sends `main-wolfpack` the break-glass review request (#116, #120). `no-job` has one cause — the repo is
 still on the pre-#105 standalone gate, which carries no `request-review` job and calls nothing
 that does — and one fix, the same caller stub the `unswept:` sweep installs. So the two rode the
 same switch and cleared together, and **since 2026-09-04 both are drift**: every repo has the

@@ -23,7 +23,7 @@ The SOP names roles, not people (`docs/sop/09-roles-and-permissions.md`):
 | **Reporter** | Whoever the issue is filed for — they verify the fix and close it. |
 | **Admin** | Fallback verifier/closer; the only role that closes an issue it did not report. |
 | **AI Implementer** | This session, running under a human's own GitHub identity. It **files and labels; it never closes**. |
-| **AI Reviewer** | Codex, posting as its own account `main-wolfpack`, prefixing what it posts with `[codex]`. It files `[Codex Review]` issues — **you never do** (Steps 2.5 and 3). |
+| **AI Reviewer** | Codex: its native GitHub review (`chatgpt-codex-connector[bot]`), or on the interim local route the account `main-wolfpack`, prefixing what it posts with `[codex]`. The local route files `[Codex Review]` issues — **you never do** (Steps 2.5 and 3). |
 
 ## Step 1 — Resolve the repo from git (always first)
 
@@ -62,7 +62,7 @@ filed with the secret **redacted** (`docs/sop/09-roles-and-permissions.md`, *Sec
 ```bash
 gh label list -R "$REPO" --json name -q '.[].name'          # read first
 gh label create critical --color b60205 -R "$REPO" \
-  --description "Blocks a core workflow or risks data loss — jumps the backlog"
+  --description "Blocks a core workflow or risks data loss; jumps the backlog."
 ```
 
 **Never use `gh label create --force` here.** It reconciles (overwrites) an existing repo's
@@ -75,7 +75,7 @@ The four custom SOP labels, if a repo needs them created
 | Label | Color | Description |
 |---|---|---|
 | `fixed-on-develop` | `0e8a16` | Fix merged to develop; open pending verification against real data |
-| `critical` | `b60205` | Blocks a core workflow or risks data loss — jumps the backlog |
+| `critical` | `b60205` | Blocks a core workflow or risks data loss; jumps the backlog. |
 | `codex-review` | `5319e7` | Filed by the **AI Reviewer** from a review run — **you never apply it** |
 | `needs-ai-review` | `fbca04` | Goes on a **pull request**, not an issue — `github-gitflow` owns it |
 

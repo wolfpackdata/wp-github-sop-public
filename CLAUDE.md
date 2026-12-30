@@ -73,13 +73,13 @@ The PR is always required. Whether it needs an **issue** first, and whether it n
 **A change to the SOP text or the skills that other agents obey is risk-tiered** — it changes
 what every later agent does, which is exactly what that gate exists for.
 
-**The AI-review stage runs, so a risk-tiered PR here takes it.** `gh` authenticates inside the
-envelope as of 2026-08-30, the `wp-independent-review` skill exists and matches this SOP, and the
-reviewer posts as its own account **`main-wolfpack`** with a `[codex]` prefix, submitting the
-review with a verdict and clearing `needs-ai-review` itself on `APPROVE`
-([topic 10 → Who the reviewer posts as](docs/sop/10-ai-review.md#who-the-reviewer-posts-as--one-account-and-the-codex-prefix)).
-Request it with `gh pr edit <N> -R "$REPO" --add-label needs-ai-review --add-reviewer main-wolfpack`.
-**The blanket "the reviewer cannot run" exemption no longer applies.**
+**A risk-tiered PR here takes the [AI-review stage](docs/sop/10-ai-review.md#the-review-loop).**
+Open it with `needs-ai-review`. The AI Reviewer is the native Codex app,
+`chatgpt-codex-connector[bot]`: it reviews when the PR opens, and a clean review of the head SHA
+clears the gate with the label still on. Comment `@codex review` after every push; nothing
+re-reviews on its own. **A PR that edits the review rules** (an `AGENTS.md` / `AGENTS.override.md`,
+or a `Code Review Rules` heading) never clears that way: it takes the Admin's written override, or,
+until #214, a break-glass `APPROVE` by `main-wolfpack`.
 
 A **written Admin override in the PR body** remains the ordinary [topic 10](docs/sop/10-ai-review.md)
 escape hatch — deliberate and recorded, never a silent skip — but it now needs a reason specific

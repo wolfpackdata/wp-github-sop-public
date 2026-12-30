@@ -1,37 +1,32 @@
 #!/usr/bin/env bash
 #
-# review-queue.sh — the consumer for the ONE loop trigger the Admin signed off at Stop 7b:
-# the `review_requested` event for `main-wolfpack`.
+# review-queue.sh — classify, and optionally launch, one BREAK-GLASS local Codex review.
 #
 # WHAT IT IS.
-# The producer of that event already exists. Since #117 the `request-review` job in the reusable
-# AI-review gate turns the `needs-ai-review` label into a review request for `main-wolfpack`, and
-# C-15.2's re-request emits the same event again for the scoped re-review — one event covers both
-# halves of the loop. This script is the consumer, and it runs on the reviewer's own box rather
-# than in Actions because Codex authenticates against a ChatGPT account a hosted runner cannot
-# hold. It reads the SAME STATE GitHub holds for the event — the open review request — with
-# `gh search prs --review-requested=main-wolfpack --state=open`. That poll is the event's
-# transport (candidate C serving candidate A), not a second trigger; the command by hand
-# (candidate D) stays as break-glass and is what `--pr` gives you.
+# The default AI review is Codex's native GitHub review, which needs no machine. This script is the
+# break-glass route (docs/sop/10-ai-review.md, "Break-glass"): name one pull request with `--pr`, and
+# it prints the run folder and the `codex exec -p review` invocation, or launches it with `--run`.
+# Without `--pr` it lists every open review request for `main-wolfpack`. The gate's `request-review`
+# job makes one for every labelled pull request until #214, so that list is not a to-do list.
+#
+# `--watch` IS RETIRED: the native review needs no machine polling a queue.
 #
 # WHAT IT NEVER DOES.
 #   * It never merges, never labels, never unlabels, never posts a comment or a review.
-#     `needs-ai-review` comes off only when `main-wolfpack` submits an APPROVE, or by the Admin's
-#     written override — never by this script and never by the implementer.
+#     `needs-ai-review` is never removed by this script and never by the implementer.
 #   * It never starts a third round. Two or more submitted reviews by `main-wolfpack` on a pull
 #     request is `cap`: the one-verification-pass round cap from the loop's stop condition,
 #     enforced HERE, at the trigger, instead of being trusted to a prompt.
 #   * It never touches `main`, never closes an issue, never bumps a version, and never sets or
 #     exports `GH_TOKEN` / `GITHUB_TOKEN` / `GH_CONFIG_DIR`.
-#   * It launches nothing by default. The default is a dry run; `--run` is opt-in, and running it
-#     unattended (a `--watch` loop left going, a scheduled task, a hook) is on the
-#     never-unattended list and stays the Admin's call.
+#   * It launches nothing by default. The default is a dry run; `--run` is opt-in, and it is never
+#     run unattended (a scheduled task, a hook).
 #
 # HOW IT RELATES TO THE LABEL AND THE GATE.
 # The label is the GATE — the commit status `needs-ai-review must be clear` sits pending while it
 # is on, and that is what blocks the merge. The review request is the ASSIGNMENT — it puts the
 # pull request in the reviewer's queue and can block nothing. This script reads the assignment
-# only. It never publishes, reads, or reasons about the gate's check run, so a bug here cannot
+# only. It never publishes, reads, or reasons about the gate's status, so a bug here cannot
 # reach the gate's verdict (docs/sop/10-ai-review.md).
 #
 # IDENTITY, FAIL CLOSED.
@@ -45,7 +40,6 @@
 #   scripts/review-queue.sh --repo wolfpackdata/wp-github-sop-public
 #   scripts/review-queue.sh --pr wolfpackdata/wp-github-sop-public#112    # break-glass, one PR
 #   scripts/review-queue.sh --run                    # launch at most one review, behind a lock
-#   scripts/review-queue.sh --run --watch 900        # re-read the queue every 15 minutes
 #   scripts/review-queue.sh --self-test              # fixture-driven regression cases
 #
 # FLAGS
@@ -54,7 +48,6 @@
 #   --clone-root <path>     where the trusted local clones live (default: c:/wp)
 #   --owner <org>           org to search (default: wolfpackdata)
 #   --run                   actually launch the review the classification names
-#   --watch <seconds>       after each pass, sleep and re-read the queue
 #   --limit <n>             maximum queue entries to read (default: 50)
 #   --self-test             run the built-in regression cases and exit
 #   -h, --help              this text
@@ -67,7 +60,7 @@
 # IT FAILS LOUD, NEVER OPEN. Every GitHub read is materialised and its exit status checked before
 # anything is parsed. An unreadable review history is not "no reviews" (which would classify
 # `full` and let a rate limit start a third round), an unreadable queue is not an empty queue
-# (which would make an unattended watcher look healthy while nothing moved), and a verification
+# (which would read as nothing to do), and a verification
 # pass whose first-pass evidence has vanished is refused rather than relaunched into an empty
 # folder.
 #
@@ -97,7 +90,6 @@ CLONE_ROOT="c:/wp"
 LOCK_ROOT="${WP_REVIEW_QUEUE_LOCK_ROOT:-${HOME}/.wolfpack/review-queue}"
 LIMIT=50
 DO_RUN=false
-WATCH=0
 SCOPE_REPO=""
 ONE_PR=""
 SELF_TEST=false
@@ -122,7 +114,7 @@ while [ "$#" -gt 0 ]; do
     --clone-root)  CLONE_ROOT="${2-}"; [ -n "$CLONE_ROOT" ] || die "--clone-root needs a path"; shift 2 ;;
     --owner)       OWNER="${2-}";      [ -n "$OWNER" ]      || die "--owner needs an org"; shift 2 ;;
     --limit)       LIMIT="${2-}";      [ -n "$LIMIT" ]      || die "--limit needs a number"; shift 2 ;;
-    --watch)       WATCH="${2-}";      [ -n "$WATCH" ]      || die "--watch needs seconds"; shift 2 ;;
+    --watch)       die "--watch is retired: the native Codex review needs no polling. Name one pull request with --pr." ;;
     --run)         DO_RUN=true; shift ;;
     --self-test)   SELF_TEST=true; shift ;;
     -h|--help)     usage; exit 0 ;;
@@ -411,7 +403,7 @@ process_queue() {
 
   # Same rule as the review history: materialize the queue read and check it. A failed
   # `gh search prs` that is piped straight into the loop prints its error and then looks
-  # identical to an empty queue — a watcher would report itself healthy while nothing moved
+  # identical to an empty queue — it would read as nothing to do while reviews waited
   # (PR134-001).
   pq_queue=""
   if ! pq_queue="$(queue_lines)"; then
@@ -713,6 +705,8 @@ CODEXSHIM
   unset WP_REVIEW_QUEUE_LOCK_ROOT
   printf '{}\n' > "$ST_VERIF/findings.json"
 
+  st_fails 'retired — --watch is refused' '--watch is retired' 1 --run --watch 900
+
   st_refusal 'identity — GH_TOKEN set'      'GH_TOKEN=x'      'REFUSING TO START — GH_TOKEN is set'
   st_refusal 'identity — GITHUB_TOKEN set'  'GITHUB_TOKEN=x'  'REFUSING TO START — GITHUB_TOKEN is set'
   st_refusal 'identity — GH_CONFIG_DIR set' 'GH_CONFIG_DIR=x' 'REFUSING TO START — GH_CONFIG_DIR is set'
@@ -758,12 +752,5 @@ if [ "$DO_RUN" = "true" ]; then
 fi
 
 STATUS=0
-while :; do
-  process_queue || STATUS=1
-  case "$WATCH" in
-    ''|*[!0-9]*) break ;;
-    0) break ;;
-  esac
-  sleep "$WATCH"
-done
+process_queue || STATUS=1
 exit "$STATUS"

@@ -74,15 +74,16 @@ gh api "orgs/$ORG" --jq '{login, plan: .plan.name, seats: .plan.seats}'   # conf
 | Maintainers | Member | — |
 | Contributors | Member | — |
 
-> **The AI Reviewer gets an account and a team.** It is the one non-human member: invite it as a
+> **The break-glass reviewer gets an account and a team**, until the account is retired at cutover
+> (#214). It is the one non-human member: invite it as a
 > **Member**, put it on the team **`ai-reviewers`**, and grant that team **triage** on the repos —
 > the least permission that can submit reviews, manage labels, and file issues, and deliberately
 > below `write` so the account can never push
-> ([topic 10](../10-ai-review.md#who-the-reviewer-posts-as--one-account-and-the-codex-prefix)).
+> ([topic 10](../10-ai-review.md#who-a-break-glass-review-posts-as)).
 > In the 2026-09-02 migration that account is **`main-wolfpack`**; for a future org, substitute
 > whatever account the Admin designates. It takes its own 2FA enrolment and its own seat, and the
 > mailbox behind it is read by a human, never by an agent
-> ([roles & permissions](../09-roles-and-permissions.md#github-accounts--one-per-human-plus-exactly-one-for-the-ai-reviewer)).
+> ([roles & permissions](../09-roles-and-permissions.md#github-accounts--one-per-human-plus-the-break-glass-reviewer)).
 > *(An intermediate draft, 2026-08-31 to 2026-09-02, dropped this account entirely; that position
 > is superseded.)*
 
@@ -178,8 +179,8 @@ GH_CONFIG_DIR=~/.codex/gh-reviewer gh pr list -R "$ORG/<repo>"   # read access o
   *from the reviewer's own account* with the org as resource owner, and it must never displace
   the Admin's own credential — `gh`'s credential manager is keyed by hostname, which is what
   `--insecure-storage` and a separate `GH_CONFIG_DIR` exist to prevent
-  ([AI review → Who the reviewer posts
-  as](../10-ai-review.md#who-the-reviewer-posts-as--one-account-and-the-codex-prefix)).
+  ([AI review → Who a break-glass review
+  posts as](../10-ai-review.md#who-a-break-glass-review-posts-as)).
 - **Issuing and revoking the reviewer PAT is the Admin's own task, tracked outside this
   runbook** — for the 2026-09-02 migration, task 12 of the Codex GitHub SOP project, which
   re-issued the PAT from `main-wolfpack` and revoked the interim one issued from the Admin's

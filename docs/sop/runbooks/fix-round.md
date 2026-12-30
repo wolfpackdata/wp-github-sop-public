@@ -43,7 +43,7 @@ gh pr create -R "$REPO" --base develop --title "fix(scope): …" --body "$(cat <
 Refs #N
 
 ## Risk tier
-low        <!-- or: risk-tiered → AI review required -->
+low        <!-- or: risk-tiered → AI review required; add --label needs-ai-review to this command -->
 
 ## Acceptance criteria met
 - [x] <criterion, copied from the issue> — <evidence>
@@ -74,9 +74,14 @@ BODY
   the AI review before merging it**, and do not merge with an open P0 or P1:
 
   ```bash
-  gh pr edit -R "$REPO" <PR> --add-label needs-ai-review --add-reviewer main-wolfpack
-  # … work the review — see ai-review.md. `main-wolfpack` submits the verdict and, on
-  #   APPROVE, removes the label itself. You never remove it.
+  # Label it in the `gh pr create` above (`--label needs-ai-review`): Codex reviews on open.
+  # Already open without the label? Add it and ask for the review:
+  gh pr edit -R "$REPO" <PR> --add-label needs-ai-review
+  gh pr comment -R "$REPO" <PR> --body "@codex review"
+  # … answer every finding, push, then after EVERY push:
+  gh pr comment -R "$REPO" <PR> --body "@codex review"
+  # Merge when `needs-ai-review must be clear` is green — see ai-review.md. You never remove
+  # the label.
   ```
 
   Everywhere else the review is advisory — request it when the diff is large or the

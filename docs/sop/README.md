@@ -4,8 +4,8 @@ The standard operating procedure for all git and GitHub work in Wolfpack reposit
 
 > **Who does what.** Every rule below names a **role**, not a person — Admin, Maintainer,
 > Contributor, AI Reviewer, AI Implementer, plus *Requester* and *Reporter*. Each human has one
-> GitHub account; the **AI Reviewer is the one non-human account, `main-wolfpack`** (team
-> `ai-reviewers`, triage). The roles and the permissions attached to them are
+> GitHub account; the **AI Reviewer is the native Codex GitHub app,
+> `chatgpt-codex-connector[bot]`**. The roles and the permissions attached to them are
 > [topic 09](09-roles-and-permissions.md).
 
 > **Precedence.** If a repository's own `CLAUDE.md` contradicts anything here, the
@@ -41,12 +41,11 @@ The standard operating procedure for all git and GitHub work in Wolfpack reposit
    three protection states and the two rulesets, the secrets rule, and what the weekly fleet
    audit treats as drift.
 10. **[AI review](10-ai-review.md)** — the AI Reviewer stage: when a review is **required**
-    (risk-tiered `develop` PRs; **every** release PR) versus advisory, how to request one (the
-    `needs-ai-review` label **and** a review request to `main-wolfpack`), the P0–P3 severity
-    rubric and what "review passed" means, where findings land (**one submitted PR review with
-    an `APPROVE` / `REQUEST_CHANGES` verdict**, plus `[Codex Review]` issues only for
-    out-of-scope P0/P1), the two labels, structural independence, and the file-based handoff
-    contract.
+    (risk-tiered `develop` PRs; **every** release PR) versus advisory, the review loop (open with
+    `needs-ai-review` → Codex reviews → answer → `@codex review` after every push → the gate
+    clears), when the Admin's written override is the way through, the break-glass local review,
+    the P0–P3 severity rubric and what "review passed" means, the three labels, and structural
+    independence.
 11. **[Claude surfaces](11-claude-surfaces.md)** — one SOP across every Claude Code surface (the
     desktop app's Code tab, the VS Code extension, the CLI; the desktop Chat tab is not Claude
     Code), inputs configured at user scope, renaming `feat/` and desktop-worktree `claude/*`
@@ -111,7 +110,7 @@ Records of what happened live under [`docs/history/`](../history/README.md); not
 | Commit message | Conventional Commit with area scope: `feat(matrix): …`, `fix(compare): …`, `test(e2e): …`. |
 | Merge style | **Squash-merge** PRs into `develop`. |
 | Who merges? | **`develop`: self-merge, no pre-merge review except a risk-tiered PR (next row)** — the **Maintainer** (or the AI Implementer under their identity) merges; a repo with a build or test surface carries **CI on PRs into `develop`** as the reproducible gate, complemented by full suites green locally, stated in the PR body ([topic 02](02-commits-and-prs.md)); the issue's **Reporter** (Admin as fallback) reviews post-merge. **`main`: external review (the AI Reviewer) before merge, then the Admin's approval** — nobody else's counts ([topic 09](09-roles-and-permissions.md)). |
-| Who reviews? | **`develop`: self-merge — but a risk-tiered PR needs the AI Reviewer (`main-wolfpack`) first** (auth, data migration, security, release tooling, CI/rulesets, the SOP & skills other agents obey). **`main`: the AI Reviewer, then the Admin approves** — in that order; two distinct accounts in the timeline. The reviewer submits a verdict and clears `needs-ai-review` on `APPROVE`. An open **P0/P1 blocks the merge** unless the Admin overrides with a reason in the PR ([topic 10](10-ai-review.md)). |
+| Who reviews? | **`develop`: self-merge — but a risk-tiered PR needs the AI Reviewer (Codex's native GitHub review) first** (auth, data migration, security, release tooling, CI/rulesets, the SOP & skills other agents obey). **`main`: the AI Reviewer, then the Admin approves** — in that order. A clean review of the head SHA turns the gate green; comment `@codex review` after every push. An open **P0/P1 blocks the merge** unless the Admin overrides with a reason in the PR ([topic 10](10-ai-review.md)). |
 | Closing an issue | **Never** via PR/commit keywords. Reference plainly (`#N` / `Refs #N`); the **Admin or the issue's Reporter** closes it after verifying. |
 | After a PR merges to `develop` | Add `fixed-on-develop` to every issue it [delivered](03-issues-and-labels.md#what-a-merged-pr-delivers) — the issue in its `prefix/N-slug` branch, or the ones its `Delivers: #N` lines name. `Refs #N` labels nothing. |
 | Release | `develop` → `main` PR, tagged `vX.Y.Z`. |
