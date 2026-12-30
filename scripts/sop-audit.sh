@@ -921,9 +921,9 @@ check_gitignore() {
 # that order and a single merged verdict would hide which one is missing. So `Y` here still
 # means "installed", never "enforced": read this column together with Rulesets.
 # Since #105 the installed file is usually a CALLER STUB rather than the gate itself, so the test
-# is deliberately loose about shape and strict about identity: either the gate's own check-run
-# name appears, or the file calls the reusable gate in the source repo. WHICH shape it is, and
-# whether it drifted, is the `Workflows` column's job — kept separate on purpose, exactly as the
+# is deliberately loose about shape and strict about identity: either the label the
+# gate reads appears, or the file calls the reusable gate in the source repo. WHICH shape it is,
+# and whether it drifted, is the `Workflows` column's job — kept separate on purpose, exactly as the
 # `nogate` half is, so one verdict never hides which thing is missing.
 # `?` WHEN THE FILE COULD NOT BE READ (#128). `N` here means "the gate is not installed", which
 # is a drift row someone has to act on; a transient Contents-API failure is not that, and this

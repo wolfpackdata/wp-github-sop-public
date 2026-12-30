@@ -13,7 +13,7 @@
 #      docs/sop/10-ai-review.md — forced, not a preference.
 #
 # TWO JOBS, ONE LABEL, AND ONLY ONE OF THEM GATES (#116).
-#   * `publish-gate-status` publishes the required check run. It is what BLOCKS.
+#   * `publish-gate-status` publishes the required commit status. It is what BLOCKS.
 #   * `request-review` asks `main-wolfpack` for the review when the label lands. It is what
 #     ASSIGNS, and it can block nothing — a review request is not a check.
 # They share one trigger and one label and are otherwise independent: separate `if:` (gate
@@ -650,7 +650,7 @@ jobs:
     # Ry's ruling of 2026-09-02 made a review request to `main-wolfpack` part of asking for the AI
     # review rather than a second thing to remember. Until now that was two flags on one command —
     # `gh pr edit <N> --add-label needs-ai-review --add-reviewer main-wolfpack` — where one flag
-    # GATES (the label is what the check run above reads) and the other ASSIGNS (the request is
+    # GATES (the label is what the gate job reads) and the other ASSIGNS (the request is
     # what puts the PR in the reviewer's queue). Forgetting the second failed silently: the gate
     # still blocked, the PR still looked correctly labelled, and the review simply never got
     # picked up. Nothing anywhere reported it. This job removes the second flag from the critical
@@ -658,11 +658,11 @@ jobs:
     # for a repo without the workflow, a fork PR, or a broken run (docs/sop/10-ai-review.md).
     #
     # WHY THIS JOB CARRIES AN `if:` WHEN `publish-gate-status` MUST NOT.
-    # `publish-gate-status` is unconditional because a job GitHub reports as `skipped` publishes no
-    # check run, and the gate's entire contract is that the required context reports on every one
-    # of the six trigger events (#99). This job is the opposite case: a review request is not a
-    # check, is required by no ruleset, and cannot block a merge — so a skipped `request-review` is
-    # an honest no-op that nothing is waiting on. The `if:` is what keeps `synchronize`, `edited` and
+    # `publish-gate-status` is unconditional because a job GitHub reports as `skipped` runs no step
+    # and so publishes no commit status, and the gate's entire contract is that the required
+    # context reports on every one of the six trigger events (#99). This job is the opposite case:
+    # a review request is not a check, is required by no ruleset, and cannot block a merge — so a
+    # skipped `request-review` is an honest no-op that nothing is waiting on. The `if:` is what keeps `synchronize`, `edited` and
     # `unlabeled` from reaching the step at all, which is cheaper and clearer than a step that
     # starts a runner in order to decide it has nothing to do.
     #
