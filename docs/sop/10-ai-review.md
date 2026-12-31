@@ -57,7 +57,7 @@ particular machine. Step by step: the [AI-review runbook](runbooks/ai-review.md)
 4. **Read the gate, not the label.** The label stays on through the merge; the check
    `needs-ai-review must be clear` says whether the stage is done.
 
-The skills that carry the implementer's half are the wp-core plugin's **`github-gitflow`** and
+The skills that carry the implementer's half are the private-repo plugin's **`github-gitflow`** and
 **`codex-review-response`**. No hook is part of this loop: its controls are the gate, the
 rulesets and the app's own identity.
 

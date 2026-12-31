@@ -87,7 +87,7 @@ def run_program(program, head, comments, files, changed=-1, raw=False):
 
 # ---- fixtures ---------------------------------------------------------------------------------
 # Built from the bot's real summary comments: wolfpackdata/wp-codex-sop-public PR 72 (closed; clean
-# re-review at e9fcaeb after findings at 30a26a4) and wolfpackdata/wp-core PR 11 (clean at 4e3bc67).
+# re-review at e9fcaeb after findings at 30a26a4) and wolfpackdata/private-repo PR 11 (clean at 4e3bc67).
 SHA_72_FIX = 'e9fcaeb9eafee8f4e35ae3366d5569ba6695091d'
 SHA_72_FIRST = '30a26a493506fa3225cf7e6a8eed9a66ad628a42'
 SHA_CORE_11 = '4e3bc67d8d9417905695c4d52ffefb8b23fc429c'
@@ -136,7 +136,7 @@ def fixtures():
     # (name, head, comments, files, changed, want_verdict, want_rules_edit or None)
     yield ('real: wp-codex-sop#72 clean re-review at head', SHA_72_FIX,
            [clean_72, HUMAN_CHAT, RECEIPT], FILES_PLAIN, 1, 'clear', 'false')
-    yield ('real: wp-core#11 clean at head', SHA_CORE_11,
+    yield ('real: private-repo#11 clean at head', SHA_CORE_11,
            [comment(summary_body(marker(SHA_CORE_11)))], FILES_PLAIN, 1, 'clear', 'false')
     yield ('findings at head (wp-codex-sop#72 first pass)', SHA_72_FIRST,
            [comment(summary_body(marker(SHA_72_FIRST, unresolved=True)))], FILES_PLAIN, 1,

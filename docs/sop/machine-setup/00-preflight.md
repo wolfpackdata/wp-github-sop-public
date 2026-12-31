@@ -82,7 +82,7 @@ still using the wrong account.
 ### 3b. The reviewer's identity (interim, Codex boxes only)
 
 > **Interim.** This check and the reviewer config directory it reads go away when the
-> `main-wolfpack` reviewer credential is retired at cutover (wolfpackdata/wp-core#5, plan row
+> `main-wolfpack` reviewer credential is retired at cutover (wolfpackdata/private-repo#5, plan row
 > 11). Step 3a stays.
 
 If this box also runs Codex, the AI Reviewer's identity resolves the same way from its own

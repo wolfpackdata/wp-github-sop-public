@@ -581,7 +581,7 @@ jobs:
           #
           # THE LISTING LAGS THE WRITE (#202). Straight after the POST, the listing can omit this
           # run's status or still rank an older one first, though the write landed and is the
-          # newest. Measured on spheres-of-influence#3 and #7: three false "Do not merge" failures
+          # newest. Measured on private-repo#3 and #7: three false "Do not merge" failures
           # on clear PRs, each one gone from a later read of the same SHA. So read with a bounded
           # backoff (2+4+8+16 s, ~30 s) and stop as soon as the answer is final:
           #   * the newest is this run's status      -> proceed to the assertions below;

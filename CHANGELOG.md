@@ -77,7 +77,7 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
 - **The AI-review gate no longer fails a clear PR because the status listing lags the write**
   (#202). `publish-gate-status` read the statuses back once, straight after its POST, and GitHub's
   listing could still omit the new status or rank an older one first — three false "Do not merge"
-  failures on spheres-of-influence#3 and #7. The read-back now retries with a bounded backoff
+  failures on private-repo#3 and #7. The read-back now retries with a bounded backoff
   (~30 s) until its own status is the newest, and stops at once when a *higher* status id is
   newest, since a later run really did supersede it. If its status never surfaces, the job still
   fails closed, with a message that names listing lag rather than a competing run. The fleet picks
@@ -124,6 +124,10 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
   deliberately stays local (e2e, the launcher check, the golden master), the repo-level `sm3-ci`
   ruleset that makes both jobs required beside the org rulesets, and frames the PR body's local
   verification as complementing CI.
+- **The public copy's list of private repos is complete, and its guard has a self-test** (#200).
+  `public_copy.py --self-test`, run by CI on every pull request, proves each name listed in
+  `scripts/public-copy/config.json` is redacted, and refused when it is not, and that the tree's
+  own snapshot passes the guard. The runbook says how to list the repos.
 
 ## [1.5.0] - 2026-09-12
 
