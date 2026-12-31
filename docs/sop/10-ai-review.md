@@ -182,8 +182,9 @@ unscoped queue lists every labelled PR, because the request job asks for all of 
   goes to the Admin.
 - **It fails loud, never open.** An unreadable review history is not "no reviews" and an unreadable
   queue is not an empty one; both exit non-zero. Every skip prints its reason.
-- **A verification pass creates nothing.** It runs in the first pass's folder and refuses when that
-  folder's findings or response file is missing.
+- **A verification pass creates nothing.** It runs in the first pass's folder — the one whose own
+  fields name the same repo, PR and reviewed SHA — and refuses when there is not exactly one, or
+  when its findings or response file is missing.
 - **It runs as the human**: it exits 2 if `GH_TOKEN`, `GITHUB_TOKEN` or `GH_CONFIG_DIR` is set, or
   if `gh api user` is not `ryan-wolfpack`.
 - **`--run` holds a lock** under `~/.wolfpack/review-queue/` for the whole review, and reads the

@@ -66,6 +66,7 @@ Releases v1.3.0 and earlier: [CHANGELOG-archive.md](CHANGELOG-archive.md).
   one allowed exception. Existing repos are not backfilled.
 
 ### Fixed
+- **`review-queue.sh` binds a verification pass to the run folder of the same repo, PR and commit, and skips unless exactly one matches** (#150).
 - **Topic 10 again says what a break-glass review can execute** (#186). The break-glass section
   names the `Verify-CodexSetup.ps1 -Envelope` probe in wp-codex-init, and a review whose checks were
   static-only says so in its summary and says why (`R-10-173`). #233 had trimmed both.

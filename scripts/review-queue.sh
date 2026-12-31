@@ -235,18 +235,31 @@ slugify() {
     | cut -c1-40
 }
 
-# A verification pass runs in the FIRST pass's folder — located by the SHA the first pass pinned
-# in its manifest.md. No new run id, no mkdir (#92, D-219).
-find_run_folder() {  # $1=clone  $2=sha -> the newest matching folder, or nothing
-  frf_best=""
+# A verification pass runs in the FIRST pass's folder — no new run id, no mkdir (#92, D-219).
+# The folder is identified by its own fields, never by a mention of the SHA: a manifest also quotes
+# comparison bases and command output, so another review's head turns up in it routinely (#150).
+# `Commit:` and `Repository:` come from manifest.md. The pull request comes from its optional
+# `Pull request:` line and from findings.json; whichever is present must agree, and a folder that
+# states neither is not a match.
+manifest_field() {  # $1=manifest.md  $2=field -> first word of the first such line
+  sed -n "s/^$2:[[:space:]]*\([^[:space:],]*\).*/\1/p" "$1" 2>/dev/null | head -n 1
+}
+
+find_run_folders() {  # $1=clone $2=repo $3=num $4=sha -> every matching folder name, one per line
   for frf_m in "$1"/.code-review-runs/*/manifest.md; do
     [ -f "$frf_m" ] || continue
-    grep -q -- "$2" "$frf_m" 2>/dev/null || continue
-    if [ -z "$frf_best" ] || [ "$frf_m" -nt "$frf_best/manifest.md" ]; then
-      frf_best="${frf_m%/manifest.md}"
-    fi
+    grep -q -F -- "$4" "$frf_m" 2>/dev/null || continue
+    [ "$(manifest_field "$frf_m" Commit)" = "$4" ] || continue
+    [ "$(manifest_field "$frf_m" Repository)" = "$2" ] || continue
+    frf_dir="${frf_m%/manifest.md}"
+    frf_pr="$(manifest_field "$frf_m" 'Pull request')"
+    frf_pr="${frf_pr#\#}"
+    frf_json="$(grep -oE '"pull_request"[[:space:]]*:[[:space:]]*[0-9]+' "$frf_dir/findings.json" 2>/dev/null \
+      | head -n 1 | grep -oE '[0-9]+$')"
+    [ -n "$frf_pr$frf_json" ] || continue
+    [ "${frf_pr:-$3}" = "$3" ] && [ "${frf_json:-$3}" = "$3" ] || continue
+    printf '%s\n' "${frf_dir##*/}"
   done
-  printf '%s' "$frf_best"
 }
 
 # --- classification ------------------------------------------------------------------------------
@@ -341,13 +354,19 @@ REVIEWS
   fi
 
   if [ "$KIND" = "verification" ]; then
-    c_folder="$(find_run_folder "$c_clone" "$c_last_sha")"
+    c_folder="$(find_run_folders "$c_clone" "$c_repo" "$c_num" "$c_last_sha")"
     if [ -z "$c_folder" ]; then
       KIND="skip"
-      REASON="verification pass, but no run folder under $c_clone/.code-review-runs/ pins $(short_sha "$c_last_sha") — locate the first pass by hand"
+      REASON="verification pass, but no run folder under $c_clone/.code-review-runs/ is for $c_repo#$c_num at $(short_sha "$c_last_sha") — locate the first pass by hand"
       return 0
     fi
-    RUN_REL=".code-review-runs/${c_folder##*/}"
+    c_matches="$(printf '%s\n' "$c_folder" | grep -c .)"
+    if [ "$c_matches" -ne 1 ]; then
+      KIND="skip"
+      REASON="verification pass, but $c_matches run folders under $c_clone/.code-review-runs/ are for $c_repo#$c_num at $(short_sha "$c_last_sha") ($(printf '%s' "$c_folder" | tr '\n' ' ')) — pick the first pass by hand"
+      return 0
+    fi
+    RUN_REL=".code-review-runs/$c_folder"
     PROMPT="Use the wp-independent-review skill. Re-review PR #$c_num of $c_repo (head $c_head): verification pass, P0/P1 only, against findings.json and claude-review-response.json in this folder."
   else
     RUN_REL=".code-review-runs/$(repo_version "$c_clone")-$(date +%Y%m%d-%H%M)-$(slugify "$c_headref")"
@@ -561,6 +580,12 @@ SHIM
   chmod +x "$ST_BIN/gh"
 }
 
+st_run_folder() {  # $1=folder name  $2=the Commit: SHA  $3..=further manifest lines
+  st_dir="$ST_CLONE/.code-review-runs/$1"; st_commit="$2"; shift 2
+  mkdir -p "$st_dir"
+  printf '%s\n' 'Repository: fake/repo' "Commit: $st_commit" "$@" > "$st_dir/manifest.md"
+}
+
 self_test() {
   ST_SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
   ST_ROOT="$(mktemp -d 2>/dev/null)"
@@ -583,7 +608,7 @@ self_test() {
   git -C "$ST_CLONE" -c user.email=st@example.invalid -c user.name=selftest commit -qm init >/dev/null 2>&1
   git -C "$ST_CLONE" tag v9.9.9 >/dev/null 2>&1
   mkdir -p "$ST_CLONE/.code-review-runs/v9.9.9-20260101-0000-known"
-  printf 'Commit: %s\n' "$ST_KNOWN_SHA" > "$ST_CLONE/.code-review-runs/v9.9.9-20260101-0000-known/manifest.md"
+  st_run_folder v9.9.9-20260101-0000-known "$ST_KNOWN_SHA" 'Pull request: #102'
 
   # A directory that is not a git repository, for the no-clone case.
   mkdir -p "$ST_CLONES/nocloner"
@@ -640,6 +665,40 @@ CODEXSHIM
   st_case 'skip — verification with no run folder pinning the reviewed SHA' \
     'no run folder under' \
     --pr 'fake/repo#108' --clone-root "$ST_CLONES"
+
+  # #150 — the pass binds to its own pull request's folder, never to the newest mention of the SHA.
+  ST_RUNS="$ST_CLONE/.code-review-runs"
+  st_run_folder v9.9.9-20260102-0000-decoy "$ST_HEAD_SHA" 'Pull request: #59' "Comparison base: $ST_KNOWN_SHA"
+  touch -t 203001010000 "$ST_RUNS/v9.9.9-20260102-0000-decoy/manifest.md"
+  st_case 'verification — a newer manifest that only mentions the SHA is not picked (#150)' \
+    'codex exec -p review -C ".code-review-runs/v9.9.9-20260101-0000-known"' \
+    --pr 'fake/repo#102' --clone-root "$ST_CLONES"
+  st_run_folder v9.9.9-20260102-0000-decoy "$ST_KNOWN_SHA" 'Pull request: #59'
+  touch -t 203001010000 "$ST_RUNS/v9.9.9-20260102-0000-decoy/manifest.md"
+  st_case 'verification — another pull request at the same commit is not picked (#150)' \
+    'codex exec -p review -C ".code-review-runs/v9.9.9-20260101-0000-known"' \
+    --pr 'fake/repo#102' --clone-root "$ST_CLONES"
+  rm -rf "$ST_RUNS/v9.9.9-20260102-0000-decoy"
+  st_run_folder v9.9.9-20260103-0000-second "$ST_KNOWN_SHA"
+  st_case 'verification — a folder that states no pull request is not picked (#150)' \
+    'codex exec -p review -C ".code-review-runs/v9.9.9-20260101-0000-known"' \
+    --pr 'fake/repo#102' --clone-root "$ST_CLONES"
+  printf '{ "repository": "fake/repo", "pull_request": 102 }\n' > "$ST_RUNS/v9.9.9-20260103-0000-second/findings.json"
+  st_case 'skip — two folders for the same pull request and commit are never guessed between (#150)' \
+    'fake/repo#102 skip head=bbbbbbb reason=verification pass, but 2 run folders' \
+    --pr 'fake/repo#102' --clone-root "$ST_CLONES"
+  mv "$ST_RUNS/v9.9.9-20260101-0000-known" "$ST_ROOT/known-aside"
+  st_case 'verification — the pull request is read from findings.json when the manifest omits it (#150)' \
+    'codex exec -p review -C ".code-review-runs/v9.9.9-20260103-0000-second"' \
+    --pr 'fake/repo#102' --clone-root "$ST_CLONES"
+  sed 's|^Repository: .*|Repository: fake/other|' "$ST_ROOT/known-aside/manifest.md" \
+    > "$ST_RUNS/v9.9.9-20260103-0000-second/manifest.md"
+  st_case 'skip — a folder for another repository is not picked (#150)' \
+    'fake/repo#102 skip head=bbbbbbb reason=verification pass, but no run folder under' \
+    --pr 'fake/repo#102' --clone-root "$ST_CLONES"
+  rm -rf "$ST_RUNS/v9.9.9-20260103-0000-second"
+  mv "$ST_ROOT/known-aside" "$ST_RUNS/v9.9.9-20260101-0000-known"
+
   st_case 'skip — no trusted local clone' \
     'reason=no trusted local clone at' \
     --pr 'fake/nocloner#109' --clone-root "$ST_CLONES"
